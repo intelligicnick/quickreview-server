@@ -12,7 +12,7 @@ The API uses **MySQL/MariaDB** via TypeORM (`mysql2`). Use phpMyAdmin only to in
 ## 2. Environment (Hostinger Node app)
 
 ```env
-DATABASE_URL=mysql://USER:PASSWORD@localhost:3306/DATABASE_NAME
+DATABASE_URL=mysql://USER:PASSWORD@127.0.0.1:3306/DATABASE_NAME
 DATABASE_SYNC=false
 DATABASE_MIGRATIONS_RUN=true
 ```

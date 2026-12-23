@@ -26,9 +26,25 @@ function composeMysqlUrl(env: Pick<NodeJS.ProcessEnv, string>): string | null {
   ]);
 
   if (user && database) {
-    return `mysql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
+    return preferIpv4Localhost(
+      `mysql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`,
+    );
   }
   return null;
+}
+
+/** Hostinger MariaDB grants are often for 127.0.0.1; Node may connect via ::1 for "localhost". */
+function preferIpv4Localhost(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'localhost') {
+      parsed.hostname = '127.0.0.1';
+      return parsed.toString();
+    }
+  } catch {
+    return url.replace(/@localhost(?=[:/])/i, '@127.0.0.1');
+  }
+  return url;
 }
 
 export function resolveDatabaseUrlFromEnv(
@@ -39,7 +55,7 @@ export function resolveDatabaseUrlFromEnv(
     url = `mysql://${url.slice('mariadb://'.length)}`;
   }
   if (/^mysql:\/\//i.test(url)) {
-    return url;
+    return preferIpv4Localhost(url);
   }
 
   const composed = composeMysqlUrl(env);
