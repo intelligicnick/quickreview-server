@@ -24,6 +24,7 @@ import { DesignGeneration } from '../design/design-generation.entity';
 import { DesignPoster } from '../design/design-poster.entity';
 import { ScannedContact } from '../scan/scanned-contact.entity';
 import { PLATFORM_ENTITIES } from '../platform/platform.module';
+import { resolveDatabaseUrlFromEnv } from './resolve-database-url';
 import { safeMysqlTypeCast } from './safe-mysql-type-cast';
 import { LocationRevisitSettings } from '../revisit/location-revisit-settings.entity';
 import { RevisitCustomerReward } from '../revisit/revisit-customer-reward.entity';
@@ -80,10 +81,10 @@ export const ENTITIES = [
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        const url = config.getOrThrow<string>('DATABASE_URL');
+        const url = resolveDatabaseUrlFromEnv(process.env);
         const isProd = config.get<string>('NODE_ENV') === 'production';
         if (isProd && !/^mysql:\/\//i.test(url)) {
-          throw new Error('DATABASE_URL must be a mysql:// URL in production');
+          throw new Error('DATABASE_URL must resolve to a mysql:// URL in production');
         }
         const syncRequested = config.get<string>('DATABASE_SYNC') === 'true';
         if (isProd && syncRequested) {
