@@ -6,6 +6,7 @@ export type CatalogTabId =
   | 'primary'
   | 'bundles'
   | 'featured'
+  | 'orders'
   | 'unavailable'
   | 'qr'
   | 'import';
@@ -414,6 +415,20 @@ export function usesCategoryPriceVariants(
 
 export function catalogGuestBrowse(presentation: CatalogPresentation): boolean {
   return presentation === 'grid' || presentation === 'list' || presentation === 'catalogue';
+}
+
+export type CatalogGuestLayout = 'list' | 'tile';
+
+export function defaultCatalogGuestLayout(presentation: CatalogPresentation): CatalogGuestLayout {
+  if (presentation === 'grid' || presentation === 'catalogue') return 'tile';
+  return 'list';
+}
+
+export function effectiveCatalogGuestLayout(
+  stored: CatalogGuestLayout | null | undefined,
+  presentation: CatalogPresentation,
+): CatalogGuestLayout {
+  return stored ?? defaultCatalogGuestLayout(presentation);
 }
 
 /** @deprecated Use catalogCopyForLocation — kept for older imports */

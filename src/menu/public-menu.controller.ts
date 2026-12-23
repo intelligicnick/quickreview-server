@@ -1,12 +1,29 @@
-import { Controller, Get, Header, Param, ParseIntPipe, ParseUUIDPipe, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseIntPipe,
+  ParseUUIDPipe,
+  Post,
+  Res,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { MenuService } from './menu.service';
+import { MenuOrderService } from './menu-order.service';
+import { MenuComboService } from './menu-combo.service';
+import { CreatePublicMenuOrderDto } from './dto/menu-order.dto';
 
 @Controller('public/menu')
 @Public()
 export class PublicMenuController {
-  constructor(private readonly menu: MenuService) {}
+  constructor(
+    private readonly menu: MenuService,
+    private readonly menuOrders: MenuOrderService,
+    private readonly menuCombos: MenuComboService,
+  ) {}
 
   @Get('locations/:locationId/banner')
   @Header('Cache-Control', 'public, max-age=86400')
@@ -40,7 +57,16 @@ export class PublicMenuController {
   }
 
   @Get(':slug')
-  getMenu(@Param('slug') slug: string) {
-    return this.menu.getPublicMenu(slug);
+  async getMenu(@Param('slug') slug: string) {
+    const menu = await this.menu.getPublicMenu(slug);
+    const combos = await this.menuCombos.listForLocation(menu.locationId, {
+      availableOnly: true,
+    });
+    return { ...menu, combos };
+  }
+
+  @Post(':slug/orders')
+  placeOrder(@Param('slug') slug: string, @Body() dto: CreatePublicMenuOrderDto) {
+    return this.menuOrders.createPublicOrder(slug, dto);
   }
 }

@@ -79,6 +79,14 @@ export class Location {
   @Column({ type: 'varchar', length: 1000, nullable: true })
   catalogBannerUrl: string | null;
 
+  /** Guest catalogue: add-to-cart and place order (e.g. WhatsApp). */
+  @Column({ type: 'boolean', default: false })
+  menuCartEnabled: boolean;
+
+  /** Merchant override for guest menu layout; null uses category default. */
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  catalogGuestLayout: 'list' | 'tile' | null;
+
   @Column({ type: 'int', default: 0 })
   scanCount: number;
 

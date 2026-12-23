@@ -13,12 +13,17 @@ export type DesignLook = (typeof DESIGN_LOOKS)[number];
 
 export const DESIGN_LOOK_HINTS: Record<DesignLook, string> = {
   'festival-gold':
-    'Mood only: deep chocolate and warm gold, festive lamps and glow, slow premium energy.',
-  'hot-sale': 'Mood only: vivid red and cream, loud urgent sale energy, high contrast.',
-  'night-glam': 'Mood only: dark navy, neon cyan and pink, urban night, glowing accents.',
-  'soft-spa': 'Mood only: blush, cream and lavender, airy boutique spa, gentle light.',
-  clean: 'Mood only: off-white, black type, quiet editorial, modern, lots of space.',
-  royal: 'Mood only: matte black and gold, exclusive invitation, evening luxury.',
+    'Mood only: champagne gold highlights on espresso brown, soft candlelight, premium festive calm, no garish neon.',
+  'hot-sale':
+    'Mood only: deep burgundy velvet easing into warm ivory, refined sale urgency, boutique retail not discount flyer.',
+  'night-glam':
+    'Mood only: midnight indigo and soft periwinkle, silk-like depth, urban evening, subtle bokeh, no green neon.',
+  'soft-spa':
+    'Mood only: linen, dusty blush and warm stone, natural window light, calm spa boutique, matte textures.',
+  clean:
+    'Mood only: warm editorial paper, soft shadow, black ink accents, generous whitespace, magazine layout feel.',
+  royal:
+    'Mood only: obsidian black with thin antique gilt accent, evening invitation luxury, restrained not harsh yellow.',
 };
 
 export const DESIGN_PICTURE_MODES = ['photos', 'design'] as const;
@@ -26,9 +31,9 @@ export type DesignPictureMode = (typeof DESIGN_PICTURE_MODES)[number];
 
 export const DESIGN_PICTURE_HINTS: Record<DesignPictureMode, string> = {
   photos:
-    'Include rich photographic scenes that fit this local business (people at work, hands, interior, product). A hero photo plus smaller service shots is good. Invent plausible photography. No celebrities, no real brand logos, no readable phone numbers or shop names.',
+    'Professional advertising photography for an Indian local business: believable interior or service scene, shallow depth of field, natural light. Leave clear negative space at top and bottom for typography. No celebrities, no brand logos, no readable text or numbers.',
   design:
-    'Graphic poster only: colour, type, shapes, ornaments. No photographs of people or interiors.',
+    'Abstract graphic backdrop: color fields, subtle gradients, elegant shapes or texture only. No photographs of people. Leave clear negative space for typography overlay.',
 };
 
 export const DESIGN_DAILY_LIMIT = 5;

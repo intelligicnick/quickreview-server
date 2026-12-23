@@ -6,6 +6,11 @@ export class RegisterDto {
   @MaxLength(120)
   name: string;
 
+  @IsString()
+  @MinLength(10)
+  @MaxLength(32)
+  mobile: string;
+
   @IsEmail()
   @MaxLength(254)
   email: string;

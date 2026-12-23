@@ -20,7 +20,7 @@ describe('Google import (Phase 2)', () => {
     const email = `google-unverified-${Date.now()}@example.com`;
     const res = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Importer', email, password: 'Password1' })
+      .send({ name: 'Importer', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     return res.body.data.accessToken as string;
   }
@@ -29,7 +29,7 @@ describe('Google import (Phase 2)', () => {
     const email = `google-${Date.now()}@example.com`;
     const res = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Importer', email, password: 'Password1' })
+      .send({ name: 'Importer', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')

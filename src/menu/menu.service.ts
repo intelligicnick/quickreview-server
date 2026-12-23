@@ -25,6 +25,8 @@ import {
   menuModeForCategory,
   usesCategoryPriceVariants,
   catalogGuestBrowse,
+  effectiveCatalogGuestLayout,
+  type CatalogGuestLayout,
 } from '../catalog/catalog-config';
 import { BusinessCategory } from '../catalog/business-category.enum';
 import {
@@ -58,6 +60,7 @@ import {
   saveMenuPhoto,
 } from './menu-photo.storage';
 import { LocationRevisitSettings } from '../revisit/location-revisit-settings.entity';
+import { RevisitCustomerNameMode } from '../revisit/revisit.enums';
 import { revisitPublicPath } from '../revisit/revisit.util';
 import {
   commerceHubPublicFullUrl,
@@ -65,6 +68,7 @@ import {
   menuPublicPath,
   slugifyMenuSlug,
 } from './menu.util';
+import { copyTabsWithOrders } from './menu-orders-tab';
 import type { UploadedImageFile } from '../scan/uploaded-file.type';
 
 @Injectable()
@@ -113,6 +117,7 @@ export class MenuService {
       onboardingOptions: BUSINESS_CATEGORY_CARDS,
       copy: {
         ...copy,
+        tabs: copyTabsWithOrders(copy.tabs, Boolean(location.menuCartEnabled)),
         guestBrowse: catalogGuestBrowse(copy.presentation),
       },
       priceVariantScope,
@@ -125,6 +130,12 @@ export class MenuService {
         appUrl,
         location.id,
         location.catalogBannerUrl,
+      ),
+      menuCartEnabled: Boolean(location.menuCartEnabled),
+      catalogGuestLayout: location.catalogGuestLayout,
+      effectiveCatalogGuestLayout: effectiveCatalogGuestLayout(
+        location.catalogGuestLayout,
+        copy.presentation,
       ),
       categories,
     };
@@ -253,6 +264,10 @@ export class MenuService {
     await this.assertManager(user, locationId);
     const location = await this.getLocationForMember(user, locationId);
     if (dto.menuMode !== undefined) location.menuMode = dto.menuMode;
+    if (dto.menuCartEnabled !== undefined) location.menuCartEnabled = dto.menuCartEnabled;
+    if (dto.catalogGuestLayout !== undefined) {
+      location.catalogGuestLayout = dto.catalogGuestLayout as CatalogGuestLayout | null;
+    }
     if (dto.slug !== undefined) {
       const normalized = slugifyMenuSlug(dto.slug.trim());
       if (!normalized) {
@@ -339,6 +354,7 @@ export class MenuService {
         isNonVeg: dto.isNonVeg ?? false,
         isAvailable: dto.isAvailable ?? true,
         isFeatured: dto.isFeatured ?? false,
+        isCombo: dto.isCombo ?? false,
         imageUrl: dto.imageUrl?.trim() || null,
         imageUrls: dto.imageUrls?.slice(0, MENU_PHOTO_SLOTS) ?? [],
         sortOrder: dto.sortOrder ?? (maxRow?.sortOrder ?? 0) + 1,
@@ -371,6 +387,7 @@ export class MenuService {
     if (dto.isNonVeg !== undefined) item.isNonVeg = dto.isNonVeg;
     if (dto.isAvailable !== undefined) item.isAvailable = dto.isAvailable;
     if (dto.isFeatured !== undefined) item.isFeatured = dto.isFeatured;
+    if (dto.isCombo !== undefined) item.isCombo = dto.isCombo;
     if (dto.imageUrl !== undefined) item.imageUrl = dto.imageUrl.trim() || null;
     if (dto.imageUrls !== undefined) {
       item.imageUrls = dto.imageUrls.slice(0, MENU_PHOTO_SLOTS);
@@ -443,15 +460,18 @@ export class MenuService {
     if (!location) throw this.notFound('Menu not found');
     await this.assertMenuLive(location.id);
 
-    const categories = await this.loadCategories(location.id, { hideUnavailable: true });
+    const allCategories = await this.loadCategories(location.id);
+    const { categories, unavailableCategories } = this.partitionGuestCategories(allCategories);
     const copy = catalogCopyForLocation(location.businessCategory, location.menuMode);
-    const quickRevisitPath = await this.publicQuickRevisitPath(location);
+    const revisitMeta = await this.publicRevisitMeta(location);
     const appUrl = this.config.get<string>('APP_URL') ?? 'http://localhost:5173';
     return {
       slug: location.slug!,
       locationId: location.id,
       locationName: location.name,
-      quickRevisitPath,
+      quickRevisitPath: revisitMeta.path,
+      revisitCode: revisitMeta.code,
+      revisitCustomerNameMode: revisitMeta.customerNameMode,
       address: location.address,
       phone: location.phone,
       menuMode: location.menuMode,
@@ -469,9 +489,38 @@ export class MenuService {
         guestBrowse: catalogGuestBrowse(copy.presentation),
         featuredTabLabel:
           copy.tabs.find((tab) => tab.id === 'featured')?.label ?? "Today's Special",
+        comboTabLabel:
+          copy.tabs.find((tab) => tab.id === 'bundles')?.label ?? 'Combos',
+        unavailableSectionLabel:
+          copy.tabs.find((tab) => tab.id === 'unavailable')?.label ?? 'Not available',
+        unavailableItemLabel: copy.unavailableItem,
       },
+      menuCartEnabled: Boolean(location.menuCartEnabled),
+      catalogGuestLayout: effectiveCatalogGuestLayout(
+        location.catalogGuestLayout,
+        copy.presentation,
+      ),
       categories,
+      unavailableCategories,
     };
+  }
+
+  private partitionGuestCategories<
+    T extends { items: Array<{ isAvailable: boolean }> },
+  >(all: T[]): { categories: T[]; unavailableCategories: T[] } {
+    const categories = all
+      .map((category) => ({
+        ...category,
+        items: category.items.filter((item) => item.isAvailable),
+      }))
+      .filter((category) => category.items.length > 0) as T[];
+    const unavailableCategories = all
+      .map((category) => ({
+        ...category,
+        items: category.items.filter((item) => !item.isAvailable),
+      }))
+      .filter((category) => category.items.length > 0) as T[];
+    return { categories, unavailableCategories };
   }
 
   private async ensureLegacyQuickCommerceSetup(location: Location): Promise<void> {
@@ -482,6 +531,29 @@ export class MenuService {
     location.catalogType = catalogTypeForCategory(location.businessCategory);
     location.quickCommerceSetupAt = location.createdAt ?? new Date();
     await this.locations.save(location);
+  }
+
+  /** Flat item lookup for combo pricing. */
+  async exportCatalogItems(locationId: string) {
+    const categories = await this.loadCategories(locationId);
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        isAvailable: boolean;
+        priceInr: number | null;
+        displayPriceInr?: number | null;
+        variantPrices?: { variantId: string; priceInr: number }[];
+        priceVariants?: { id: string; name: string }[];
+      }
+    >();
+    for (const category of categories) {
+      for (const item of category.items) {
+        map.set(item.id, item);
+      }
+    }
+    return map;
   }
 
   private async loadCategories(locationId: string, opts?: { hideUnavailable?: boolean }) {
@@ -516,7 +588,7 @@ export class MenuService {
       bucket.push(row);
       optionsByItem.set(row.itemId, bucket);
     }
-    return rows.map((category) => {
+    const serialized = rows.map((category) => {
       const variants =
         scope === 'category'
           ? [...(category.priceVariants ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)
@@ -527,6 +599,10 @@ export class MenuService {
       }
       return this.serializeCategory(category, items, variants, pricesByItem, scope, optionsByItem);
     });
+    if (opts?.hideUnavailable) {
+      return serialized.filter((category) => category.items.length > 0);
+    }
+    return serialized;
   }
 
   private async loadCategorySnapshot(locationId: string, categoryId: string) {
@@ -590,6 +666,7 @@ export class MenuService {
       isNonVeg: item.isNonVeg,
       isAvailable: item.isAvailable,
       isFeatured: item.isFeatured,
+      isCombo: item.isCombo,
       imageUrl: images[0] ?? null,
       imageUrls: images,
       sortOrder: item.sortOrder,
@@ -618,6 +695,7 @@ export class MenuService {
       isNonVeg: item.isNonVeg,
       isAvailable: item.isAvailable,
       isFeatured: item.isFeatured,
+      isCombo: item.isCombo,
       imageUrl: images[0] ?? null,
       imageUrls: images,
       sortOrder: item.sortOrder,
@@ -903,12 +981,26 @@ export class MenuService {
     return `${base}-${Date.now().toString(36)}`;
   }
 
-  private async publicQuickRevisitPath(location: Location): Promise<string | null> {
+  private async publicRevisitMeta(location: Location): Promise<{
+    path: string | null;
+    code: string | null;
+    customerNameMode: 'optional' | 'required' | null;
+  }> {
     const settings = await this.revisitSettings.findOne({ where: { locationId: location.id } });
-    if (!settings?.enabled) return null;
+    if (!settings?.enabled) return { path: null, code: null, customerNameMode: null };
     const code = location.reviewCode ?? location.slug;
-    if (!code) return null;
-    return revisitPublicPath(code);
+    if (!code) return { path: null, code: null, customerNameMode: null };
+    return {
+      path: revisitPublicPath(code),
+      code,
+      customerNameMode:
+        settings.customerNameMode === RevisitCustomerNameMode.REQUIRED ? 'required' : 'optional',
+    };
+  }
+
+  private async publicQuickRevisitPath(location: Location): Promise<string | null> {
+    const meta = await this.publicRevisitMeta(location);
+    return meta.path;
   }
 
   private async assertMenuLive(locationId: string): Promise<void> {

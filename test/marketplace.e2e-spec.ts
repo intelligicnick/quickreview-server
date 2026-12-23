@@ -6,6 +6,10 @@ import { User } from '../src/users/user.entity';
 import { createTestApp } from './create-test-app';
 import { MemoryMailService } from './memory-mail.service';
 
+function utrNote(): string {
+  return String(Date.now()).padStart(12, '0').slice(-12);
+}
+
 describe('Marketplace (Phase 9)', () => {
   let app: INestApplication;
   let mail: MemoryMailService;
@@ -24,7 +28,7 @@ describe('Marketplace (Phase 9)', () => {
     const email = `mkt-${Date.now()}@example.com`;
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Owner', email, password: 'Password1' })
+      .send({ name: 'Owner', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')
@@ -51,7 +55,7 @@ describe('Marketplace (Phase 9)', () => {
     const email = `admin-mkt-${Date.now()}@example.com`;
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Admin', email, password: 'Password1' })
+      .send({ name: 'Admin', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')
@@ -90,14 +94,14 @@ describe('Marketplace (Phase 9)', () => {
     await request(app.getHttpServer())
       .post(`/api/admin/payments/${paymentId}/mark-paid`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ note: 'test' })
+      .send({ note: utrNote() })
       .expect(201);
 
     const hubAfter = await request(app.getHttpServer())
       .get(`/api/locations/${locationId}/marketplace`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
-    expect(hubAfter.body.data.orders[0].status).toBe('CONFIRMED');
+    expect(hubAfter.body.data.orders[0].status).toBe('IN_PRODUCTION');
     expect(hubAfter.body.data.orders[0].pendingPaymentId).toBeNull();
 
     const adminOrders = await request(app.getHttpServer())

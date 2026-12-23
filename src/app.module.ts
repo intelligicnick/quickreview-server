@@ -23,6 +23,8 @@ import { MailModule } from './mail/mail.module';
 import { MembersModule } from './members/members.module';
 import { UsersModule } from './users/users.module';
 import { CounterSaleModule } from './counter-sale/counter-sale.module';
+import { CrmModule } from './crm/crm.module';
+import { PluginsModule } from './plugins/plugins.module';
 
 @Module({
   imports: [
@@ -54,6 +56,8 @@ import { CounterSaleModule } from './counter-sale/counter-sale.module';
     ScanModule,
     RevisitModule,
     CounterSaleModule,
+    CrmModule,
+    PluginsModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -25,7 +25,7 @@ describe('Tenant isolation', () => {
     const email = `${prefix}-${Date.now()}@example.com`;
     const res = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: prefix, email, password: 'Password1' })
+      .send({ name: prefix, email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')
@@ -44,7 +44,7 @@ describe('Tenant isolation', () => {
       .send({
         name: 'Unverified',
         email: `unv-${Date.now()}@example.com`,
-        password: 'Password1',
+        password: 'Password1', mobile: '9876543210',
       })
       .expect(201);
 

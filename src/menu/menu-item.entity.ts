@@ -55,6 +55,9 @@ export class MenuItem {
   @Column({ type: 'boolean', default: false })
   isFeatured: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  isCombo: boolean;
+
   @Column({ type: 'text', nullable: true })
   imageUrl: string | null;
 

@@ -25,7 +25,7 @@ describe('Counter sale', () => {
     const email = `cs-admin-${Date.now()}@example.com`;
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Admin', email, password: 'Password1' })
+      .send({ name: 'Admin', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')
@@ -138,7 +138,7 @@ describe('Counter sale', () => {
     const merchantEmail = `merchant-${Date.now()}@example.com`;
     await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Merchant', email: merchantEmail, password: 'Password1' })
+      .send({ name: 'Merchant', email: merchantEmail, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')

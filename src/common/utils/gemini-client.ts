@@ -45,8 +45,8 @@ export async function geminiGenerateImage(
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        responseModalities: ['TEXT', 'IMAGE'],
-        imageConfig: { aspectRatio },
+        responseModalities: ['IMAGE'],
+        imageConfig: { aspectRatio, imageSize: '1K' },
       },
     }),
   });

@@ -23,6 +23,7 @@ import { UsersService } from '../users/users.service';
 import { AuthToken } from './auth-token.entity';
 import { AuthTokenType } from './auth-token-type.enum';
 import { LoginDto } from './dto/login.dto';
+import { normalizeMobile } from '../revisit/normalize-mobile';
 import { RegisterDto } from './dto/register.dto';
 
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -55,9 +56,18 @@ export class AuthService {
       });
     }
 
+    const mobile = normalizeMobile(dto.mobile);
+    if (!mobile.ok) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: mobile.message,
+      });
+    }
+
     const user = this.usersService.create({
       email,
       name: dto.name.trim(),
+      mobile: mobile.e164,
       passwordHash: await hashPassword(dto.password),
       emailVerifiedAt: null,
       isActive: true,

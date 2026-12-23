@@ -25,17 +25,27 @@ import {
 } from './dto/menu.dto';
 import type { UploadedImageFile } from '../scan/uploaded-file.type';
 import { MenuService } from './menu.service';
+import { MenuOrderService } from './menu-order.service';
+import { UpdateMenuOrderStatusDto } from './dto/menu-order.dto';
+import { MenuComboService } from './menu-combo.service';
+import { CreateMenuComboDto, UpdateMenuComboDto } from './dto/menu-combo.dto';
 
 @Controller('locations')
 export class MenuController {
-  constructor(private readonly menu: MenuService) {}
+  constructor(
+    private readonly menu: MenuService,
+    private readonly menuOrders: MenuOrderService,
+    private readonly menuCombos: MenuComboService,
+  ) {}
 
   @Get(':locationId/quickmenu')
-  hub(
+  async hub(
     @CurrentUser() user: User,
     @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
   ) {
-    return this.menu.merchantHub(user, locationId);
+    const hub = await this.menu.merchantHub(user, locationId);
+    const combos = await this.menuCombos.listForLocation(locationId);
+    return { ...hub, combos };
   }
 
   @Post(':locationId/quickmenu/setup')
@@ -157,5 +167,60 @@ export class MenuController {
     @Param('slot', ParseIntPipe) slot: number,
   ) {
     return this.menu.deleteItemPhoto(user, locationId, itemId, slot);
+  }
+
+  @Get(':locationId/quickmenu/orders')
+  listOrders(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+  ) {
+    return this.menuOrders.listForLocation(user, locationId);
+  }
+
+  @Patch(':locationId/quickmenu/orders/:orderId')
+  updateOrderStatus(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Param('orderId', new ParseUUIDPipe({ version: '4' })) orderId: string,
+    @Body() dto: UpdateMenuOrderStatusDto,
+  ) {
+    return this.menuOrders.updateStatus(user, locationId, orderId, dto);
+  }
+
+  @Post(':locationId/quickmenu/combos')
+  createCombo(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Body() dto: CreateMenuComboDto,
+  ) {
+    return this.menuCombos.create(user, locationId, dto);
+  }
+
+  @Patch(':locationId/quickmenu/combos/:comboId')
+  updateCombo(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Param('comboId', new ParseUUIDPipe({ version: '4' })) comboId: string,
+    @Body() dto: UpdateMenuComboDto,
+  ) {
+    return this.menuCombos.update(user, locationId, comboId, dto);
+  }
+
+  @Delete(':locationId/quickmenu/combos/:comboId')
+  deleteCombo(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Param('comboId', new ParseUUIDPipe({ version: '4' })) comboId: string,
+  ) {
+    return this.menuCombos.remove(user, locationId, comboId);
+  }
+
+  @Post(':locationId/quickmenu/orders/:orderId/crm-sale')
+  crmSaleFromOrder(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Param('orderId', new ParseUUIDPipe({ version: '4' })) orderId: string,
+  ) {
+    return this.menuOrders.createCrmSaleFromOrder(user, locationId, orderId);
   }
 }

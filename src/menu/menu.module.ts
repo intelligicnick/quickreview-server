@@ -13,11 +13,17 @@ import { MenuService } from './menu.service';
 import { PublicCommerceHubController } from './public-commerce-hub.controller';
 import { PublicMenuController } from './public-menu.controller';
 import { LocationRevisitSettings } from '../revisit/location-revisit-settings.entity';
+import { CrmModule } from '../crm/crm.module';
+import { MenuOrder } from './menu-order.entity';
+import { MenuOrderService } from './menu-order.service';
+import { MenuCombo } from './menu-combo.entity';
+import { MenuComboService } from './menu-combo.service';
 
 @Module({
   imports: [
     MembersModule,
     PlatformModule,
+    CrmModule,
     TypeOrmModule.forFeature([
       MenuCategory,
       MenuCategoryPriceVariant,
@@ -26,10 +32,12 @@ import { LocationRevisitSettings } from '../revisit/location-revisit-settings.en
       MenuItemPriceOption,
       Location,
       LocationRevisitSettings,
+      MenuOrder,
+      MenuCombo,
     ]),
   ],
   controllers: [MenuController, PublicMenuController, PublicCommerceHubController],
-  providers: [MenuService],
-  exports: [MenuService],
+  providers: [MenuService, MenuOrderService, MenuComboService],
+  exports: [MenuService, MenuOrderService, MenuComboService],
 })
 export class MenuModule {}

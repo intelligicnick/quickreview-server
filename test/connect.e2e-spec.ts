@@ -20,7 +20,7 @@ describe('QuickConnect (Phase 7)', () => {
     const email = `connect-${Date.now()}@example.com`;
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Owner', email, password: 'Password1' })
+      .send({ name: 'Owner', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')
@@ -101,5 +101,21 @@ describe('QuickConnect (Phase 7)', () => {
       .delete(`/api/locations/${locationId}/quickconnect/links/${linkId}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
+  });
+
+  it('rejects unsafe link URLs', async () => {
+    const { token, locationId } = await verifiedOwnerWithLocation();
+    await activateTrialPlan(app, mail, token, locationId, 'quickconnect_trial');
+
+    const res = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickconnect/links`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'WEBSITE',
+        label: 'Bad',
+        url: 'javascript:alert(1)',
+      })
+      .expect(400);
+    expect(res.body.error.message).toMatch(/url/i);
   });
 });

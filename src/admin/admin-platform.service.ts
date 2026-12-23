@@ -13,6 +13,8 @@ import { Location } from '../locations/location.entity';
 import { LocationMenuMode } from '../locations/location-menu-mode.enum';
 import { ReviewEvent } from '../review/review-event.entity';
 import { ReviewEventKind } from '../review/review-event-kind.enum';
+import { RevisitVisit } from '../revisit/revisit-visit.entity';
+import { ScannedContact } from '../scan/scanned-contact.entity';
 import { User } from '../users/user.entity';
 import { ContactMessage } from '../platform/entities/contact-message.entity';
 import { MarketplaceCategory } from '../platform/entities/marketplace-category.entity';
@@ -66,6 +68,8 @@ export class AdminPlatformService {
     @InjectRepository(ContactMessage) private readonly contactMessages: Repository<ContactMessage>,
     @InjectRepository(Location) private readonly locations: Repository<Location>,
     @InjectRepository(ReviewEvent) private readonly reviewEvents: Repository<ReviewEvent>,
+    @InjectRepository(RevisitVisit) private readonly revisitVisits: Repository<RevisitVisit>,
+    @InjectRepository(ScannedContact) private readonly scannedContacts: Repository<ScannedContact>,
     @InjectRepository(AdminEvent) private readonly events: Repository<AdminEvent>,
     private readonly qrCodesService: QrCodesService,
     private readonly subscriptionBilling: SubscriptionsService,
@@ -921,21 +925,45 @@ export class AdminPlatformService {
     return { id: row.id, handledAt: row.handledAt };
   }
 
-  async refreshLocationMetrics(actor: User, locationId: string) {
+  private countReviewEvents(locationId: string, kind: ReviewEventKind): Promise<number> {
+    return this.reviewEvents.count({ where: { locationId, kind } });
+  }
+
+  async getLocationStats(locationId: string) {
     const location = await this.locations.findOne({ where: { id: locationId } });
     if (!location) throw this.notFound('Location not found');
-    const scans = await this.reviewEvents.count({
-      where: { locationId, kind: ReviewEventKind.PAGE_VIEW },
-    });
-    location.scanCount = scans;
-    location.metricsRefreshedAt = new Date();
-    await this.locations.save(location);
-    await this.log(actor.id, 'METRICS_REFRESH', location.name);
+
+    const [pageViews, stars, privateFeedback, googleOpens, revisitVisits, quickScanContacts, qrCodesAssigned] =
+      await Promise.all([
+        this.countReviewEvents(locationId, ReviewEventKind.PAGE_VIEW),
+        this.countReviewEvents(locationId, ReviewEventKind.STAR),
+        this.countReviewEvents(locationId, ReviewEventKind.PRIVATE_FEEDBACK),
+        this.countReviewEvents(locationId, ReviewEventKind.GOOGLE_OPEN),
+        this.revisitVisits.count({ where: { locationId } }),
+        this.scannedContacts.count({ where: { locationId } }),
+        this.qrCodes.count({ where: { locationId } }),
+      ]);
+
     return {
       id: location.id,
       scanCount: location.scanCount,
       metricsRefreshedAt: location.metricsRefreshedAt,
+      review: { pageViews, stars, privateFeedback, googleOpens },
+      revisitVisits,
+      quickScanContacts,
+      qrCodesAssigned,
     };
+  }
+
+  async refreshLocationMetrics(actor: User, locationId: string) {
+    const location = await this.locations.findOne({ where: { id: locationId } });
+    if (!location) throw this.notFound('Location not found');
+    const scans = await this.countReviewEvents(locationId, ReviewEventKind.PAGE_VIEW);
+    location.scanCount = scans;
+    location.metricsRefreshedAt = new Date();
+    await this.locations.save(location);
+    await this.log(actor.id, 'METRICS_REFRESH', location.name);
+    return this.getLocationStats(locationId);
   }
 
   async updateLocationFields(

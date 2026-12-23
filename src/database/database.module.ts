@@ -32,6 +32,11 @@ import { RevisitReward } from '../revisit/revisit-reward.entity';
 import { RevisitVisit } from '../revisit/revisit-visit.entity';
 import { CounterSaleAgent } from '../counter-sale/counter-sale-agent.entity';
 import { CounterSaleProvision } from '../counter-sale/counter-sale-provision.entity';
+import { CrmWorkspace } from '../crm/crm-workspace.entity';
+import { BusinessPluginInstallation } from '../plugins/entities/business-plugin-installation.entity';
+import { PluginRegistry } from '../plugins/entities/plugin-registry.entity';
+import { MenuOrder } from '../menu/menu-order.entity';
+import { MenuCombo } from '../menu/menu-combo.entity';
 
 export const ENTITIES = [
   User,
@@ -47,6 +52,8 @@ export const ENTITIES = [
   MenuItemPriceOption,
   MenuItem,
   MenuItemVariantPrice,
+  MenuOrder,
+  MenuCombo,
   UserGoogleConnection,
   LocationGoogleReviewSnapshot,
   AdminEvent,
@@ -62,6 +69,9 @@ export const ENTITIES = [
   RevisitCustomerReward,
   CounterSaleAgent,
   CounterSaleProvision,
+  CrmWorkspace,
+  PluginRegistry,
+  BusinessPluginInstallation,
   ...PLATFORM_ENTITIES,
 ];
 
@@ -72,6 +82,9 @@ export const ENTITIES = [
       useFactory: (config: ConfigService) => {
         const url = config.getOrThrow<string>('DATABASE_URL');
         const isProd = config.get<string>('NODE_ENV') === 'production';
+        if (isProd && !/^mysql:\/\//i.test(url)) {
+          throw new Error('DATABASE_URL must be a mysql:// URL in production');
+        }
         const syncRequested = config.get<string>('DATABASE_SYNC') === 'true';
         if (isProd && syncRequested) {
           throw new Error('DATABASE_SYNC must not be enabled when NODE_ENV=production');

@@ -9,7 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThanOrEqual, Repository } from 'typeorm';
-import { geminiGenerateImage, geminiGenerateText, logGeminiFallback, mockPosterPng } from '../common/utils/gemini-client';
+import { geminiGenerateImage, mockPosterPng } from '../common/utils/gemini-client';
 import { Location } from '../locations/location.entity';
 import { MANAGER_ROLES } from '../members/member-role.enum';
 import { MembersService } from '../members/members.service';
@@ -33,7 +33,6 @@ import { DesignGeneration } from './design-generation.entity';
 import { DesignPoster } from './design-poster.entity';
 import { GenerateDesignDto } from './dto/generate-design.dto';
 import { decodeImportedImageBase64 } from './perchance.utils';
-import { PerchanceImageService } from './perchance-image.service';
 
 export type DesignQuota = {
   dailyUsed: number;
@@ -72,7 +71,6 @@ export class DesignService {
     @InjectRepository(Location) private readonly locations: Repository<Location>,
     @InjectRepository(LocationReviewSettings)
     private readonly reviewSettings: Repository<LocationReviewSettings>,
-    private readonly perchance: PerchanceImageService,
   ) {}
 
   async merchantHub(user: User, locationId: string) {
@@ -117,10 +115,7 @@ export class DesignService {
           label: DESIGN_ASPECT_RATIO_META[id].label,
           channel: DESIGN_ASPECT_RATIO_META[id].channel,
         })),
-        imageProvider: this.imageProvider(),
-        /** Server runs Perchance; clients never paste a user key. */
-        perchanceReady: this.imageProvider() === 'perchance' && this.perchance.isConfigured(),
-        perchanceUrl: 'https://perchance.org/ai-text-to-image-generator',
+        imageProvider: 'gemini',
       },
     };
   }
@@ -129,7 +124,7 @@ export class DesignService {
     const location = await this.assertManager(user, locationId);
     this.validateGenerateDto(dto);
     const keywords = await this.keywordsForLocation(locationId);
-    const prompt = await this.composeImagePrompt(location, dto, keywords);
+    const prompt = this.backgroundImagePrompt(location, dto, keywords);
     return { prompt, aspectRatio: dto.aspectRatio ?? DESIGN_ASPECT_RATIO };
   }
 
@@ -152,7 +147,7 @@ export class DesignService {
         imageBytes = decoded.bytes;
         mimeType = decoded.mimeType;
       } else {
-        const imagePrompt = await this.composeImagePrompt(location, dto, keywords);
+        const imagePrompt = this.backgroundImagePrompt(location, dto, keywords);
         const generated = await this.generateImage(imagePrompt, dto);
         imageBytes = generated.bytes;
         mimeType = generated.mimeType;
@@ -262,130 +257,35 @@ export class DesignService {
     };
   }
 
-  private resolveBrand(
-    location: Location,
-    dto: GenerateDesignDto,
-  ): { name: string | null; phone: string | null } {
-    const includeName = dto.includeBusinessName !== false;
-    const includePhone = dto.includePhone !== false;
-    return {
-      name: includeName ? dto.businessName?.trim() || location.name : null,
-      phone: includePhone ? dto.phoneNumber?.trim() || location.phone || null : null,
-    };
-  }
-
-  private brandInstructions(location: Location, dto: GenerateDesignDto): string {
-    const brand = this.resolveBrand(location, dto);
-    return [
-      brand.name
-        ? `Write the shop name exactly as "${brand.name}" in the poster, designed into the layout.`
-        : 'Do not write a business name.',
-      brand.phone
-        ? `Write the phone number exactly as "${brand.phone}". Spell every digit correctly.`
-        : 'Do not write or invent a phone number.',
-      'Do not invent a different business name or number.',
-    ].join(' ');
-  }
-
-  private imageProvider(): 'perchance' | 'gemini' {
-    const raw = this.config.get<string>('QUICKDESIGN_IMAGE_PROVIDER')?.trim().toLowerCase();
-    return raw === 'gemini' ? 'gemini' : 'perchance';
-  }
-
-  private fallbackPrompt(location: Location, dto: GenerateDesignDto, keywords: string[]): string {
-    const picture = dto.picture ?? 'photos';
-    const brand = this.resolveBrand(location, dto);
-    const ratio = dto.aspectRatio ?? DESIGN_ASPECT_RATIO;
-    const backgroundOnly =
-      this.imageProvider() === 'perchance' && this.perchance.isConfigured();
-    if (backgroundOnly) {
-      return [
-        `${ratio} photorealistic background for ${location.name}`,
-        dto.festival ? `${dto.festival} festive atmosphere` : '',
-        dto.offerText ? `mood inspired by: ${dto.offerText}` : '',
-        dto.prompt ? `Direction: ${dto.prompt}` : '',
-        dto.look ? DESIGN_LOOK_HINTS[dto.look] : '',
-        DESIGN_PICTURE_HINTS[picture],
-        keywords.length ? `Visual cues: ${keywords.slice(0, 6).join(', ')}` : '',
-        'no text, no letters, no numbers, no logos, empty space for typography overlay',
-      ]
-        .filter(Boolean)
-        .join('. ');
-    }
-    return [
-      `${ratio} promotional poster for ${location.name}`,
-      dto.festival ? `for ${dto.festival}` : '',
-      dto.offerText ? `featuring "${dto.offerText}"` : '',
-      dto.prompt ? `Direction: ${dto.prompt}` : '',
-      dto.look ? DESIGN_LOOK_HINTS[dto.look] : '',
-      DESIGN_PICTURE_HINTS[picture],
-      keywords.length ? `Visual cues: ${keywords.slice(0, 6).join(', ')}` : '',
-      brand.name ? `Shop name: ${brand.name}` : '',
-      brand.phone ? `Phone: ${brand.phone}` : '',
-    ]
-      .filter(Boolean)
-      .join('. ');
-  }
-
-  private async composeImagePrompt(
+  /** One structured prompt for Gemini — background only; typography is composited in the app. */
+  private backgroundImagePrompt(
     location: Location,
     dto: GenerateDesignDto,
     keywords: string[],
-  ): Promise<string> {
+  ): string {
     const picture = dto.picture ?? 'photos';
-    const brand = this.resolveBrand(location, dto);
-    const details = [
-      brand.name ? `Business name: ${brand.name}` : 'Do not include a business name',
-      location.address ? `Address hint: ${location.address}` : null,
-      brand.phone ? `Phone: ${brand.phone}` : 'Do not include a phone number',
-      keywords.length ? `Keywords: ${keywords.join(', ')}` : null,
-      `Template: ${dto.template}`,
-      dto.look ? `Mood: ${dto.look}. ${DESIGN_LOOK_HINTS[dto.look]}` : null,
-      `Picture mode: ${picture}. ${DESIGN_PICTURE_HINTS[picture]}`,
-      dto.festival ? `Festival / occasion: ${dto.festival}` : null,
-      dto.offerText ? `Offer text to feature: ${dto.offerText}` : null,
-      dto.prompt ? `Owner request: ${dto.prompt}` : null,
-    ]
-      .filter((line): line is string => Boolean(line))
-      .join('\n');
-
     const ratio = dto.aspectRatio ?? DESIGN_ASPECT_RATIO;
-    const backgroundOnly =
-      this.imageProvider() === 'perchance' && this.perchance.isConfigured();
-    const instructions = backgroundOnly
-      ? [
-          `You write a single image-generation prompt for a ${ratio} background plate for an Indian small business social poster.`,
-          'Return ONLY the image prompt. No title, no markdown, no quotes.',
-          'The app adds all typography later (festival name, discount, shop name, phone).',
-          'CRITICAL: No text, letters, numbers, logos, watermarks, or UI chrome in the image.',
-          'Invent an original visual within the picture mode — leave clear space for text overlays.',
-          'Do not write business names or phone numbers in the image.',
-          '',
-          details,
-        ].join('\n')
-      : [
-          `You write a single image-generation prompt for a ${ratio} social poster for an Indian small business.`,
-          'Return ONLY the image prompt. No title, no markdown, no quotes.',
-          'Invent an original layout within the picture mode.',
-          this.brandInstructions(location, dto),
-          'English or simple Hinglish text only. No QR codes, no fake awards.',
-          '',
-          details,
-        ].join('\n');
-
-    const apiKey = this.config.get<string>('GEMINI_API_KEY');
-    if (!apiKey || apiKey === 'mock') {
-      return this.fallbackPrompt(location, dto, keywords);
-    }
-
-    const composeModel = this.config.get<string>('GEMINI_COMPOSE_MODEL') ?? 'gemini-2.0-flash';
-    try {
-      const text = await geminiGenerateText(apiKey, composeModel, instructions);
-      if (text) return text;
-    } catch (err) {
-      logGeminiFallback(err, 'Design compose');
-    }
-    return this.fallbackPrompt(location, dto, keywords);
+    const businessContext = [
+      `Business type context: ${location.name}`,
+      location.address ? `Setting hint: ${location.address}` : null,
+    ]
+      .filter(Boolean)
+      .join('. ');
+    return [
+      `${ratio} professional social-poster background plate for an Indian small business`,
+      businessContext,
+      dto.template === 'festival' && dto.festival ? `${dto.festival} festive atmosphere only, no festival text` : '',
+      dto.offerText ? `Visual mood inspired by a promotion (do not write offer text): ${dto.offerText}` : '',
+      dto.prompt ? `Creative direction: ${dto.prompt}` : '',
+      dto.look ? DESIGN_LOOK_HINTS[dto.look] : '',
+      DESIGN_PICTURE_HINTS[picture],
+      keywords.length ? `Subtle motifs: ${keywords.slice(0, 6).join(', ')}` : '',
+      'CRITICAL: no text, letters, numbers, logos, watermarks, QR codes, or phone numbers in the image',
+      'Generous negative space at top and bottom thirds for headline and offer typography overlay',
+      'Classy, advertising-quality, single cohesive scene',
+    ]
+      .filter(Boolean)
+      .join('. ');
   }
 
   private async generateImage(
@@ -394,14 +294,6 @@ export class DesignService {
   ): Promise<{ bytes: Buffer; mimeType: string }> {
     const aspect = (dto.aspectRatio ?? DESIGN_ASPECT_RATIO) as DesignAspectRatio;
 
-    if (this.imageProvider() === 'perchance' && this.perchance.isConfigured()) {
-      try {
-        return await this.perchance.generate(prompt, aspect);
-      } catch (err) {
-        logGeminiFallback(err, 'Perchance design image');
-      }
-    }
-
     const apiKey = this.config.get<string>('GEMINI_API_KEY');
     if (!apiKey || apiKey === 'mock') {
       const label = `${dto.template} · ${dto.picture ?? 'photos'}`;
@@ -409,7 +301,7 @@ export class DesignService {
     }
 
     const imageModel =
-      this.config.get<string>('GEMINI_IMAGE_MODEL') ?? 'gemini-2.0-flash-preview-image-generation';
+      this.config.get<string>('GEMINI_IMAGE_MODEL') ?? 'gemini-3.1-flash-image';
     try {
       return await geminiGenerateImage(apiKey, imageModel, prompt, aspect);
     } catch (err) {

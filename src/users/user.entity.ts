@@ -26,6 +26,10 @@ export class User {
   @Column({ type: 'varchar', length: 120 })
   name: string;
 
+  /** E.164 (+91…) */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  mobile: string | null;
+
   @Exclude()
   @Column({ type: 'varchar', length: 120 })
   passwordHash: string;

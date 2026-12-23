@@ -29,6 +29,14 @@ export class UpdateMenuSettingsDto {
   @MinLength(2)
   @MaxLength(80)
   slug?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  menuCartEnabled?: boolean;
+
+  @IsOptional()
+  @IsIn(['list', 'tile'])
+  catalogGuestLayout?: 'list' | 'tile' | null;
 }
 
 export class QuickCommerceSetupDto {
@@ -133,6 +141,10 @@ export class CreateMenuItemDto {
   isFeatured?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  isCombo?: boolean;
+
+  @IsOptional()
   @ValidateIf((_o, value) => value !== undefined && value !== '')
   @IsUrl({ require_protocol: true })
   @MaxLength(1000)
@@ -191,6 +203,10 @@ export class UpdateMenuItemDto {
   @IsOptional()
   @IsBoolean()
   isFeatured?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isCombo?: boolean;
 
   @IsOptional()
   @ValidateIf((_o, value) => value !== undefined && value !== '')

@@ -11,6 +11,9 @@ import { AdminBootstrap } from './admin.bootstrap';
 import { AdminController } from './admin.controller';
 import { PlatformModule } from '../platform/platform.module';
 import { ReviewEvent } from '../review/review-event.entity';
+import { RevisitVisit } from '../revisit/revisit-visit.entity';
+import { ScannedContact } from '../scan/scanned-contact.entity';
+import { QrCode } from '../platform/entities/qr-code.entity';
 import { AdminEvent } from './admin-event.entity';
 import { AdminPlatformService } from './admin-platform.service';
 import { AdminService } from './admin.service';
@@ -24,7 +27,17 @@ import { CounterSaleModule } from '../counter-sale/counter-sale.module';
     AuthModule,
     PlatformModule,
     forwardRef(() => CounterSaleModule),
-    TypeOrmModule.forFeature([User, Business, Location, BusinessMember, AdminEvent, ReviewEvent]),
+    TypeOrmModule.forFeature([
+      User,
+      Business,
+      Location,
+      BusinessMember,
+      AdminEvent,
+      ReviewEvent,
+      RevisitVisit,
+      ScannedContact,
+      QrCode,
+    ]),
   ],
   controllers: [AdminController],
   providers: [AdminService, AdminPlatformService, AdminBootstrap, SuperAdminGuard],

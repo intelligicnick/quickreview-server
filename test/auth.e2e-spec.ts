@@ -4,6 +4,7 @@ import request from 'supertest';
 import { Repository } from 'typeorm';
 import { User } from '../src/users/user.entity';
 import { createTestApp } from './create-test-app';
+import { E2E_REGISTER_MOBILE } from './e2e-mobile';
 import { MemoryMailService } from './memory-mail.service';
 
 describe('Auth', () => {
@@ -25,6 +26,7 @@ describe('Auth', () => {
         name: 'Ada Owner',
         email: `ada-${Date.now()}@example.com`,
         password: 'Password1',
+        mobile: E2E_REGISTER_MOBILE,
         ...overrides,
       });
 
@@ -56,7 +58,11 @@ describe('Auth', () => {
   });
 
   it('rejects weak passwords and invalid email', async () => {
-    await register({ email: 'not-an-email', password: 'Password1' }).expect(400);
+    await register({ email: 'not-an-email', password: 'Password1', mobile: '9876543210' }).expect(400);
+    await register({
+      email: `bad-mobile-${Date.now()}@example.com`,
+      mobile: '123',
+    }).expect(400);
     await register({
       email: `weak-${Date.now()}@example.com`,
       password: 'short1',
@@ -76,7 +82,7 @@ describe('Auth', () => {
 
   it('logs in with valid credentials and rejects invalid ones', async () => {
     const email = `login-${Date.now()}@example.com`;
-    await register({ email, password: 'Password1' }).expect(201);
+    await register({ email, password: 'Password1', mobile: '9876543210' }).expect(201);
 
     const ok = await request(app.getHttpServer())
       .post('/api/auth/login')
@@ -169,6 +175,21 @@ describe('Auth', () => {
       .send({ email: 'nobody@example.com' })
       .expect(200);
     expect(res.body.data.sent).toBe(true);
+  });
+
+  it('allows repeated refresh without auth throttle', async () => {
+    const email = `refresh-burst-${Date.now()}@example.com`;
+    const created = await register({ email }).expect(201);
+    let cookies = created.headers['set-cookie'] ?? [];
+    for (let i = 0; i < 25; i += 1) {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/refresh')
+        .set('Cookie', cookies)
+        .expect(200);
+      if (res.headers['set-cookie']) {
+        cookies = res.headers['set-cookie'];
+      }
+    }
   });
 
   it('logs out and rejects the refresh cookie', async () => {

@@ -24,7 +24,7 @@ describe('Super admin', () => {
     const email = `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
     const res = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: prefix, email, password: 'Password1' })
+      .send({ name: prefix, email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')

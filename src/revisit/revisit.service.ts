@@ -76,6 +76,13 @@ export class RevisitService {
 
     const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
     const code = ctx.location.reviewCode ?? ctx.location.slug ?? ctx.publicCode;
+    const menuAccess = await this.subscriptions.getProductAccess(
+      ctx.location.id,
+      BillingProduct.QUICK_MENU,
+    );
+    const slug = ctx.location.slug?.trim().toLowerCase() ?? '';
+    const storePath =
+      menuAccess.unlocked && slug ? commerceHubPublicPath(slug) : null;
     return {
       code,
       businessName: ctx.location.name,
@@ -84,7 +91,50 @@ export class RevisitService {
       otpEnabled: settings.otpEnabled,
       publicPath: revisitPublicPath(code),
       publicUrl: revisitPublicUrl(appUrl, code),
+      storePath,
     };
+  }
+
+  async getGuestWallet(rawCode: string, rawMobile: string) {
+    const ctx = await this.resolvePublic(rawCode);
+    const settings = await this.ensureSettingsRow(ctx.location.id);
+    await this.assertRevisitLive(ctx.location.id, settings);
+
+    const mobile = normalizeMobile(rawMobile);
+    if (!mobile.ok) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: mobile.message,
+      });
+    }
+
+    const customer = await this.customers.findOne({
+      where: {
+        businessId: ctx.location.businessId,
+        mobileE164: mobile.e164,
+      },
+    });
+    if (!customer) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'No visits recorded for this number yet',
+      });
+    }
+
+    const total = await this.countVisitsForScope(
+      this.visits,
+      customer.id,
+      ctx.location,
+      settings.loyaltyScope,
+    );
+    return this.buildCheckInResponse(
+      customer.id,
+      ctx,
+      settings,
+      'session_restore',
+      total,
+      customer,
+    );
   }
 
   async checkIn(rawCode: string, dto: RevisitCheckInDto) {
@@ -473,6 +523,13 @@ export class RevisitService {
       }
     }
 
+    const entitledRewards = await this.entitledRewardsForCustomer(c.id, ctx.location.businessId);
+    const upcomingRewards = await this.upcomingRewardsForCustomer(
+      c.id,
+      ctx.location.businessId,
+      total,
+    );
+
     return {
       outcome,
       businessName: ctx.location.name,
@@ -483,8 +540,65 @@ export class RevisitService {
       totalVisits: total,
       progress,
       unlockedReward,
+      entitledRewards,
+      upcomingRewards,
       alreadyCheckedInToday: outcome === 'already_checked_in',
     };
+  }
+
+  private async upcomingRewardsForCustomer(
+    customerId: string,
+    businessId: string,
+    totalVisits: number,
+  ) {
+    const activeRewards = await this.rewards.find({
+      where: { businessId, active: true },
+      order: { visitThreshold: 'ASC' },
+    });
+    if (!activeRewards.length) return [];
+
+    const unlockedRows = await this.customerRewards.find({ where: { customerId } });
+    const unlockedIds = new Set(unlockedRows.map((row) => row.rewardId));
+
+    return activeRewards
+      .filter((reward) => reward.visitThreshold > totalVisits && !unlockedIds.has(reward.id))
+      .map((reward) => ({
+        id: reward.id,
+        name: reward.name,
+        description: reward.description,
+        rewardValue: reward.rewardValue,
+        visitThreshold: reward.visitThreshold,
+        visitsRemaining: reward.visitThreshold - totalVisits,
+      }));
+  }
+
+  private async entitledRewardsForCustomer(customerId: string, businessId: string) {
+    const rows = await this.customerRewards.find({
+      where: { customerId, status: RevisitRewardStatus.UNLOCKED },
+      order: { unlockedAt: 'DESC' },
+    });
+    if (!rows.length) return [];
+
+    const rewardIds = rows.map((r) => r.rewardId);
+    const rewardRows = await this.rewards.find({
+      where: { id: In(rewardIds), businessId },
+    });
+    const rewardById = new Map(rewardRows.map((r) => [r.id, r]));
+
+    return rows
+      .map((row) => {
+        const reward = rewardById.get(row.rewardId);
+        if (!reward?.active) return null;
+        return {
+          id: row.id,
+          name: reward.name,
+          description: reward.description,
+          rewardValue: reward.rewardValue,
+          rewardCode: row.rewardCode,
+          unlockedAt: row.unlockedAt,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
   }
 
   private async progressForCustomer(

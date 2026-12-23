@@ -140,7 +140,8 @@ export class CounterSaleAuthService {
       { sub: agent.id, typ: COUNTER_SALE_JWT_TYP } satisfies CounterSaleJwtPayload,
       {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
-        expiresIn: '12h',
+        expiresIn: (this.config.get<string>('COUNTER_SALE_JWT_EXPIRES_IN') ??
+          '180d') as `${number}${'s' | 'm' | 'h' | 'd'}`,
       },
     );
   }

@@ -1,6 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { INestApplication } from '@nestjs/common';
@@ -27,6 +28,8 @@ import { MailModule } from '../src/mail/mail.module';
 import { MailService } from '../src/mail/mail.service';
 import { MembersModule } from '../src/members/members.module';
 import { UsersModule } from '../src/users/users.module';
+import { CrmModule } from '../src/crm/crm.module';
+import { PluginsModule } from '../src/plugins/plugins.module';
 import { MemoryMailService } from './memory-mail.service';
 
 export async function createTestApp(): Promise<{
@@ -47,6 +50,12 @@ export async function createTestApp(): Promise<{
   const module: TestingModule = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+      ThrottlerModule.forRoot({
+        throttlers: [
+          { name: 'default', ttl: 60_000, limit: 120 },
+          { name: 'auth', ttl: 60_000, limit: 20 },
+        ],
+      }),
       TypeOrmModule.forRoot({
         type: 'better-sqlite3',
         database: ':memory:',
@@ -69,11 +78,14 @@ export async function createTestApp(): Promise<{
       ConnectModule,
       DesignModule,
       MenuModule,
+      CrmModule,
+      PluginsModule,
     ],
     controllers: [HealthController],
     providers: [
       { provide: APP_GUARD, useClass: JwtAuthGuard },
       { provide: APP_GUARD, useClass: EmailVerifiedGuard },
+      { provide: APP_GUARD, useClass: ThrottlerGuard },
     ],
   })
     .overrideProvider(MailService)

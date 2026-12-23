@@ -110,6 +110,11 @@ export class AdminController {
     return this.adminService.listLocations(query.q);
   }
 
+  @Get('locations/:locationId/stats')
+  locationStats(@Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string) {
+    return this.platform.getLocationStats(locationId);
+  }
+
   @Patch('locations/:locationId')
   updateLocation(
     @CurrentUser() actor: User,

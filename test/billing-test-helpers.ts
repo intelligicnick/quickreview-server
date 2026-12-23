@@ -11,7 +11,7 @@ export async function superAdminToken(
   const email = `admin-e2e-${Date.now()}@example.com`;
   const reg = await request(app.getHttpServer())
     .post('/api/auth/register')
-    .send({ name: 'Admin', email, password: 'Password1' })
+    .send({ name: 'Admin', email, password: 'Password1', mobile: '9876543210' })
     .expect(201);
   await request(app.getHttpServer())
     .post('/api/auth/verify-email')
@@ -46,6 +46,6 @@ export async function activateTrialPlan(
   await request(app.getHttpServer())
     .post(`/api/admin/payments/${paymentId}/mark-paid`)
     .set('Authorization', `Bearer ${adminToken}`)
-    .send({ note: 'e2e' })
+    .send({ note: String(Date.now()).padStart(12, '0').slice(-12) })
     .expect(201);
 }

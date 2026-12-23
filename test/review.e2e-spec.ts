@@ -20,7 +20,7 @@ describe('Public QuickReview', () => {
     const email = `review-${Date.now()}@example.com`;
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Owner', email, password: 'Password1' })
+      .send({ name: 'Owner', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')

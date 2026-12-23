@@ -4,6 +4,7 @@ export type PublicUser = {
   id: string;
   email: string;
   name: string;
+  mobile: string | null;
   emailVerified: boolean;
   isActive: boolean;
   isSuperAdmin: boolean;
@@ -15,6 +16,7 @@ export function toPublicUser(user: User): PublicUser {
     id: user.id,
     email: user.email,
     name: user.name,
+    mobile: user.mobile,
     emailVerified: Boolean(user.emailVerifiedAt),
     isActive: user.isActive,
     isSuperAdmin: user.isSuperAdmin,

@@ -4,6 +4,10 @@ import { activateTrialPlan, superAdminToken } from './billing-test-helpers';
 import { createTestApp } from './create-test-app';
 import { MemoryMailService } from './memory-mail.service';
 
+function utrNote(): string {
+  return String(Date.now()).padStart(12, '0').slice(-12);
+}
+
 const MONTHLY_CODES = [
   'quickreview_monthly',
   'quickmenu_monthly',
@@ -29,7 +33,7 @@ describe('Billing bundle checkout', () => {
     const email = `bundle-${Date.now()}@example.com`;
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ name: 'Owner', email, password: 'Password1' })
+      .send({ name: 'Owner', email, password: 'Password1', mobile: '9876543210' })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/auth/verify-email')
@@ -59,7 +63,28 @@ describe('Billing bundle checkout', () => {
     return row as { id: string; amountInr: number; product: string };
   }
 
-  it('rejects checkout when product already has an active plan', async () => {
+  it('rejects checkout when product already has an active paid plan', async () => {
+    const { token, locationId } = await verifiedOwnerWithLocation();
+    const monthly = await planByCode(token, 'quickreview_monthly');
+    const checkout = await request(app.getHttpServer())
+      .post(`/api/billing/locations/${locationId}/checkout`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planId: monthly.id, provider: 'CASH' })
+      .expect(201);
+    const adminToken = await superAdminToken(app, mail);
+    await request(app.getHttpServer())
+      .post(`/api/admin/payments/${checkout.body.data.paymentId}/mark-paid`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ note: utrNote() })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/billing/locations/${locationId}/checkout`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planId: monthly.id, provider: 'UPI' })
+      .expect(400);
+  });
+
+  it('allows upgrading from an active intro trial to a paid plan', async () => {
     const { token, locationId } = await verifiedOwnerWithLocation();
     await activateTrialPlan(app, mail, token, locationId, 'quickreview_trial');
     const monthly = await planByCode(token, 'quickreview_monthly');
@@ -67,7 +92,7 @@ describe('Billing bundle checkout', () => {
       .post(`/api/billing/locations/${locationId}/checkout`)
       .set('Authorization', `Bearer ${token}`)
       .send({ planId: monthly.id, provider: 'UPI' })
-      .expect(400);
+      .expect(201);
   });
 
   it('rejects two plans for the same product in one checkout', async () => {
@@ -123,7 +148,7 @@ describe('Billing bundle checkout', () => {
     await request(app.getHttpServer())
       .post(`/api/admin/payments/${paymentId}/mark-paid`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ note: '123456789012' })
+      .send({ note: utrNote() })
       .expect(201);
 
     const billing = await request(app.getHttpServer())
