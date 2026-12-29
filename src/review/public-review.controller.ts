@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { Public } from '../common/decorators/public.decorator';
@@ -12,6 +12,7 @@ export class PublicReviewController {
   constructor(private readonly reviewService: ReviewService) {}
 
   @Get(':code')
+  @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   getPage(@Param('code') code: string) {
     return this.reviewService.getPublicPage(code);

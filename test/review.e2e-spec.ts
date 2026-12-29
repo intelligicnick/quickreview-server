@@ -52,7 +52,7 @@ describe('Public QuickReview', () => {
     };
   }
 
-  it('serves the public page and records private vs google paths', async () => {
+  it.each([1, 2, 3, 4, 5])('accepts both feedback paths for %i stars', async (stars) => {
     const { token, locationId, code } = await ownerWithLocation();
     await activateTrialPlan(app, mail, token, locationId, 'quickreview_trial');
 
@@ -62,12 +62,12 @@ describe('Public QuickReview', () => {
 
     await request(app.getHttpServer())
       .post(`/api/public/r/${code}/events`)
-      .send({ type: 'star', stars: 2 })
+      .send({ type: 'star', stars })
       .expect(200);
 
     await request(app.getHttpServer())
       .post(`/api/public/r/${code}/events`)
-      .send({ type: 'private', stars: 2, message: 'Wait was too long' })
+      .send({ type: 'private', stars, message: 'Wait was too long' })
       .expect(200);
 
     const inbox = await request(app.getHttpServer())
@@ -79,12 +79,12 @@ describe('Public QuickReview', () => {
 
     await request(app.getHttpServer())
       .post(`/api/public/r/${code}/events`)
-      .send({ type: 'star', stars: 5 })
+      .send({ type: 'star', stars })
       .expect(200);
 
     await request(app.getHttpServer())
       .post(`/api/public/r/${code}/events`)
-      .send({ type: 'google_open', stars: 5 })
+      .send({ type: 'google_open', stars })
       .expect(200);
 
     const hub = await request(app.getHttpServer())

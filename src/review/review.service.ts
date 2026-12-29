@@ -96,24 +96,18 @@ export class ReviewService {
     await this.assertQuickReviewLive(location.id);
 
     const stars = dto.stars;
+    if (!stars) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Star rating is required',
+      });
+    }
     if (dto.type === 'star') {
-      if (!stars) {
-        throw new BadRequestException({
-          code: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Star rating is required',
-        });
-      }
       await this.record(location.id, ReviewEventKind.STAR, stars, null);
       return { recorded: true };
     }
 
     if (dto.type === 'private') {
-      if (!stars || stars > 3) {
-        throw new BadRequestException({
-          code: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Private feedback is only for 1–3 star ratings',
-        });
-      }
       const message = dto.message?.trim();
       if (!message || message.length < 3) {
         throw new BadRequestException({
@@ -127,12 +121,6 @@ export class ReviewService {
     }
 
     if (dto.type === 'google_open') {
-      if (!stars || stars < 4) {
-        throw new BadRequestException({
-          code: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Google redirect applies to 4–5 star ratings',
-        });
-      }
       await this.record(location.id, ReviewEventKind.GOOGLE_OPEN, stars, null);
       return { recorded: true };
     }
