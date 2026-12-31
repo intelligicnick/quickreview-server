@@ -29,9 +29,16 @@ export const PLUGIN_ACTIONS: CatalogEntry[] = [
 export const PLUGIN_PLACEMENTS: CatalogEntry[] = [
   { id: 'quickreview.qr', label: 'QuickReview — QR & link tab' },
   { id: 'qr.preview', label: 'QR codes & standees previews' },
+  { id: 'quickcommerce.menu.guest', label: 'QuickPick — guest menu' },
+  { id: 'quickcommerce.admin', label: 'QuickPick — merchant admin' },
 ];
 
-export const PLUGIN_SURFACES = ['quickreview.qr', 'qr.preview'] as const;
+export const PLUGIN_SURFACES = [
+  'quickreview.qr',
+  'qr.preview',
+  'quickcommerce.menu.guest',
+  'quickcommerce.admin',
+] as const;
 export type PluginSurface = (typeof PLUGIN_SURFACES)[number];
 
 export function catalogIds(entries: CatalogEntry[]): Set<string> {

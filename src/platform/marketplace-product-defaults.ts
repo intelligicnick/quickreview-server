@@ -33,7 +33,7 @@ export function defaultAssetsForProductName(name: string): MarketplaceProductAss
     lower.includes('tent') ||
     lower.includes('5×7') ||
     lower.includes('5x7') ||
-    (lower.includes('quickcommerce') && lower.includes('menu'))
+    ((lower.includes('quickpick') || lower.includes('quickcommerce')) && lower.includes('menu'))
   ) {
     return TENT_MENU_5X7;
   }
@@ -69,7 +69,7 @@ export const DEFAULT_QR_PRODUCT_SEEDS: Array<
     categoryName: 'Standees',
   },
   {
-    name: 'Menu table tent — QuickCommerce',
+    name: 'Menu table tent — QuickPick',
     description: '5×7 triangle tent with menu QR for tables.',
     ...TENT_MENU_5X7,
     priceInr: 399,

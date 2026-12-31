@@ -1,48 +1,8 @@
 export const DEFAULT_REVIEW_QUESTIONS = [
-  'What did we do well for you?',
-  'What mattered most about your experience? (optional)',
-  'Who would you recommend us to? (optional)',
+  'How was your experience with us?',
+  'What mattered most about your experience?',
+  'What else should others know?',
 ];
-
-/** Three quick-pick chips per default question. */
-export const DEFAULT_ANSWER_OPTIONS_BY_QUESTION: readonly (readonly string[])[] = [
-  ['Clear communication', 'Quality work', 'Friendly team'],
-  ['On time', 'Fair pricing', 'Easy process'],
-  ['Friends & family', 'Colleagues', 'Anyone nearby'],
-];
-
-const CHIPS_PER_QUESTION = 3;
-
-function pickUniqueLabels(labels: string[], limit: number): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const label of labels) {
-    const trimmed = label.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
-
-/** Quick-pick chips aligned with each review question; Q1 prefers merchant keywords. */
-export function resolveAnswerOptionsPerQuestion(
-  keywords: string[] | null | undefined,
-  questionCount: number,
-): string[][] {
-  const fromMerchant = (keywords ?? []).map((k) => k.trim()).filter(Boolean);
-  const templates = DEFAULT_ANSWER_OPTIONS_BY_QUESTION;
-  const out: string[][] = [];
-  for (let i = 0; i < questionCount; i++) {
-    const defaults = templates[i] ?? templates[i % templates.length];
-    const pool = i === 0 && fromMerchant.length ? [...fromMerchant, ...defaults] : [...defaults];
-    out.push(pickUniqueLabels(pool, CHIPS_PER_QUESTION));
-  }
-  return out;
-}
 
 export function resolveReviewQuestions(custom: string[] | null | undefined): string[] {
   const fromSettings = (custom ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 5);

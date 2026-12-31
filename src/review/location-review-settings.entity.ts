@@ -25,6 +25,7 @@ export class LocationReviewSettings {
   @Column({ type: 'text', nullable: true, transformer: jsonStringArrayTransformer })
   reviewQuestions: string[] | null;
 
+  /** Legacy column. Private feedback is always anonymous. */
   @Column({ type: 'boolean', default: true })
   askUnhappyPhone: boolean;
 

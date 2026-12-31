@@ -1,4 +1,4 @@
-/** Primary vertical for QuickCommerce — one per location (store). */
+/** Primary vertical for QuickPick — one per location (store). */
 export enum BusinessCategory {
   RESTAURANT = 'restaurant',
   GROCERY = 'grocery',

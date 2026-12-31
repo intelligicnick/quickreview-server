@@ -231,7 +231,7 @@ describe('Polish — QR claim & AI drafts', () => {
     expect(Array.isArray(hub.body.data.posters)).toBe(true);
   });
 
-  it('accepts legacy suggestions requests without answers', async () => {
+  it('rejects suggestions requests without answers', async () => {
     const { token, locationId } = await ownerWithLocation();
     await activateTrialPlan(app, mail, token, locationId, 'quickreview_trial');
 
@@ -241,10 +241,9 @@ describe('Polish — QR claim & AI drafts', () => {
       .expect(200);
     const reviewCode = hub.body.data.reviewCode as string;
 
-    const drafts = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .post(`/api/public/r/${reviewCode}/suggestions`)
       .send({ stars: 5 })
-      .expect(200);
-    expect(drafts.body.data.suggestions.length).toBeGreaterThanOrEqual(1);
+      .expect(400);
   });
 });

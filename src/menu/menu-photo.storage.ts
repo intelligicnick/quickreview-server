@@ -7,8 +7,12 @@ const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export const MENU_PHOTO_SLOTS = 2;
 export const CATALOG_BANNER_MARKER = 'local:banner';
+/** Incoming phone/camera originals. Stored files are WebP under 1 MB. */
+export const MENU_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+export const MENU_STORED_MAX_BYTES = 1024 * 1024;
 const BANNER_MAX_WIDTH = 1280;
 const BANNER_MAX_HEIGHT = 480;
+const HIGH_QUALITY = 90;
 
 export function menuPhotoRoot(): string {
   return process.env.MENU_UPLOAD_DIR ?? join(process.cwd(), 'data', 'menu-photos');
@@ -34,20 +38,41 @@ export function localPhotoSlot(value: string): number {
   return value === 'local:1' ? 1 : 0;
 }
 
+export async function encodeMenuWebp(
+  buffer: Buffer,
+  mimeType: string,
+  size: { width: number; height: number },
+): Promise<Buffer> {
+  if (!ALLOWED_MIME.has(mimeType)) {
+    throw new Error('Unsupported image type');
+  }
+  let quality = HIGH_QUALITY;
+  let scale = 1;
+  for (let i = 0; i < 10; i++) {
+    const out = await sharp(buffer)
+      .rotate()
+      .resize({
+        width: Math.max(1, Math.round(size.width * scale)),
+        height: Math.max(1, Math.round(size.height * scale)),
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality })
+      .toBuffer();
+    if (out.length < MENU_STORED_MAX_BYTES) return out;
+    if (quality > 72) quality -= 6;
+    else scale *= 0.85;
+  }
+  throw new Error('Could not compress image under 1 MB');
+}
+
 export async function saveMenuPhoto(itemId: string, slot: number, buffer: Buffer, mimeType: string): Promise<void> {
   if (slot < 0 || slot >= MENU_PHOTO_SLOTS) {
     throw new Error('Invalid photo slot');
   }
-  if (!ALLOWED_MIME.has(mimeType)) {
-    throw new Error('Unsupported image type');
-  }
   const dir = join(menuPhotoRoot(), itemId);
   await mkdir(dir, { recursive: true });
-  const out = await sharp(buffer)
-    .rotate()
-    .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toBuffer();
+  const out = await encodeMenuWebp(buffer, mimeType, { width: MAX_EDGE, height: MAX_EDGE });
   await writeFile(menuPhotoPath(itemId, slot), out);
 }
 
@@ -60,21 +85,9 @@ export async function readMenuPhoto(itemId: string, slot: number): Promise<Buffe
 }
 
 export async function saveCatalogBanner(locationId: string, buffer: Buffer, mimeType: string): Promise<void> {
-  if (!ALLOWED_MIME.has(mimeType)) {
-    throw new Error('Unsupported image type');
-  }
   const dir = join(menuPhotoRoot(), locationId);
   await mkdir(dir, { recursive: true });
-  const out = await sharp(buffer)
-    .rotate()
-    .resize({
-      width: BANNER_MAX_WIDTH,
-      height: BANNER_MAX_HEIGHT,
-      fit: 'inside',
-      withoutEnlargement: true,
-    })
-    .webp({ quality: 84 })
-    .toBuffer();
+  const out = await encodeMenuWebp(buffer, mimeType, { width: BANNER_MAX_WIDTH, height: BANNER_MAX_HEIGHT });
   await writeFile(catalogBannerPath(locationId), out);
 }
 

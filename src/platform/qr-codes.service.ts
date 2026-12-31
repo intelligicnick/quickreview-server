@@ -16,11 +16,17 @@ import { QrCode } from './entities/qr-code.entity';
 import { BillingProduct } from './enums/billing-product.enum';
 import { ConnectProfile } from '../connect/connect-profile.entity';
 import { connectPublicUrl } from '../connect/connect.util';
-import { commerceHubPublicUrl, qrClaimUrl, revisitPublicUrl, reviewPublicUrl } from './qr-target.util';
+import {
+  commerceHubPublicUrl,
+  commerceHubTablePublicUrl,
+  qrClaimUrl,
+  revisitPublicUrl,
+  reviewPublicUrl,
+} from './qr-target.util';
 
 export const MERCHANT_DIGITAL_BATCH_ID = 'merchant-digital';
 
-export type QrAssignKind = 'review' | 'menu' | 'revisit' | 'connect';
+export type QrAssignKind = 'review' | 'menu' | 'revisit' | 'connect' | 'table';
 
 @Injectable()
 export class QrCodesService {
@@ -157,11 +163,17 @@ export class QrCodesService {
       await this.locations.save(location);
     }
     const app = this.config.get<string>('APP_URL') ?? 'http://localhost:5173';
-    const isMenu = kind === 'menu';
+    const isMenu = kind === 'menu' || kind === 'table';
     const isRevisit = kind === 'revisit';
     const isConnect = kind === 'connect';
+    const isTable = kind === 'table';
     qr.locationId = location.id;
     qr.isMenuQr = isRevisit || isConnect ? null : isMenu;
+    if (isTable) {
+      qr.restaurantTableId = null;
+    } else if (qr.restaurantTableId) {
+      qr.restaurantTableId = null;
+    }
     if (isConnect) {
       const profile = await this.connectProfiles.findOne({ where: { locationId: location.id } });
       if (!profile) {
@@ -178,6 +190,28 @@ export class QrCodesService {
           ? commerceHubPublicUrl(app, slug!)
           : reviewPublicUrl(app, location.reviewCode!);
     }
+    qr.assignedAt = new Date();
+    return this.qrCodes.save(qr);
+  }
+
+  async assignTableQr(
+    qr: QrCode,
+    location: Location,
+    restaurantTableId: string,
+    tableToken: string,
+  ): Promise<QrCode> {
+    const app = this.config.get<string>('APP_URL') ?? 'http://localhost:5173';
+    const slug = location.slug ?? location.reviewCode;
+    if (!slug) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Location slug is required for table QR',
+      });
+    }
+    qr.locationId = location.id;
+    qr.isMenuQr = true;
+    qr.restaurantTableId = restaurantTableId;
+    qr.targetUrl = commerceHubTablePublicUrl(app, slug, tableToken);
     qr.assignedAt = new Date();
     return this.qrCodes.save(qr);
   }

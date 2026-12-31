@@ -43,6 +43,10 @@ export class BusinessMember {
   @Column({ type: 'varchar', length: 16, default: MemberStatus.ACTIVE })
   status: MemberStatus;
 
+  /** Optional 4–6 digit floor PIN for quick waiter/kitchen login. */
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  pinHash: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

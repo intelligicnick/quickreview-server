@@ -21,6 +21,7 @@ import { User } from '../users/user.entity';
 import { AuthPayload, AuthService } from './auth.service';
 import { ForgotPasswordDto, RefreshDto, ResetPasswordDto, TokenDto } from './dto/token.dto';
 import { LoginDto } from './dto/login.dto';
+import { StaffPinLoginDto } from './dto/staff-pin.dto';
 import { RegisterDto } from './dto/register.dto';
 
 const AUTH_THROTTLE = { auth: { limit: 20, ttl: 60_000 } };
@@ -40,6 +41,16 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const payload = await this.authService.register(dto);
+    this.setRefreshCookie(res, payload.refreshToken);
+    return this.toClient(payload);
+  }
+
+  @Public()
+  @Throttle(AUTH_THROTTLE)
+  @Post('staff-pin')
+  @HttpCode(HttpStatus.OK)
+  async staffPin(@Body() dto: StaffPinLoginDto, @Res({ passthrough: true }) res: Response) {
+    const payload = await this.authService.loginStaffPin(dto);
     this.setRefreshCookie(res, payload.refreshToken);
     return this.toClient(payload);
   }

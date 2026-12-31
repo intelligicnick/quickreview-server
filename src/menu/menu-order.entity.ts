@@ -20,6 +20,19 @@ export enum MenuOrderStatus {
   CANCELLED = 'cancelled',
 }
 
+export enum MenuOrderSource {
+  GUEST_QR = 'guest_qr',
+  WAITER = 'waiter',
+  MERCHANT = 'merchant',
+}
+
+export enum MenuOrderApprovalStatus {
+  NONE = 'none',
+  PENDING = 'pending',
+  APPROVED = 'approved',
+  REJECTED = 'rejected',
+}
+
 export type MenuOrderLineRecord = {
   itemId: string;
   variantId: string | null;
@@ -29,6 +42,8 @@ export type MenuOrderLineRecord = {
   qty: number;
   comboId?: string | null;
   comboDetail?: string | null;
+  prepInstructions?: string | null;
+  kitchenSection?: string | null;
 };
 
 @Entity('menu_orders')
@@ -65,6 +80,33 @@ export class MenuOrder {
 
   @Column({ type: 'varchar', length: 36, nullable: true })
   crmSaleId: string | null;
+
+  @Index()
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  restaurantTableId: string | null;
+
+  @Index()
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  tableSessionId: string | null;
+
+  @Column({ type: 'varchar', length: 24, nullable: true })
+  orderSource: MenuOrderSource | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  assignedWaiterMemberId: string | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  createdByMemberId: string | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  guestSessionKeyHash: string | null;
+
+  @Column({ type: 'varchar', length: 24, default: MenuOrderApprovalStatus.NONE })
+  approvalStatus: MenuOrderApprovalStatus;
+
+  @Index({ unique: true })
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  idempotencyKey: string | null;
 
   @CreateDateColumn({ type: 'datetime', precision: 6 })
   createdAt: Date;

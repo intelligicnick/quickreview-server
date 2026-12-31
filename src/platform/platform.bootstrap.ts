@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { BillingProduct } from './enums/billing-product.enum';
 import { MarketplaceCategory } from './entities/marketplace-category.entity';
 import { Plan } from './entities/plan.entity';
@@ -32,7 +32,7 @@ const DEFAULT_PLANS: Array<Pick<Plan, 'code' | 'name' | 'product' | 'amountInr' 
     },
     {
       code: 'quickmenu_trial',
-      name: 'Quick Commerce trial',
+      name: 'QuickPick trial',
       product: BillingProduct.QUICK_MENU,
       amountInr: 65,
       durationDays: 7,
@@ -40,7 +40,7 @@ const DEFAULT_PLANS: Array<Pick<Plan, 'code' | 'name' | 'product' | 'amountInr' 
     },
     {
       code: 'quickmenu_monthly',
-      name: 'Quick Commerce monthly',
+      name: 'QuickPick monthly',
       product: BillingProduct.QUICK_MENU,
       amountInr: 399,
       durationDays: 30,
@@ -153,6 +153,14 @@ export class PlatformBootstrap implements OnModuleInit {
       this.logger.log(`Seeded ${missing.length} subscription plan(s)`);
     }
 
+    // Only rename the original defaults; keep custom plan names and existing IDs.
+    for (const period of ['trial', 'monthly']) {
+      await this.plans.update(
+        { code: `quickmenu_${period}`, name: In([`Quick Commerce ${period}`, `QuickCommerce ${period}`]) },
+        { name: `QuickPick ${period}` },
+      );
+    }
+
     const categoryByName = await this.ensureMarketplaceCategories();
 
     const productCount = await this.qrProducts.count();
@@ -225,6 +233,10 @@ export class PlatformBootstrap implements OnModuleInit {
       const assets = defaultAssetsForProductName(product.name);
       if (!assets) continue;
       let changed = false;
+      if (product.name === 'Menu table tent — QuickCommerce') {
+        product.name = 'Menu table tent — QuickPick';
+        changed = true;
+      }
       const upgradedUrl = upgradeMarketplaceImageUrl(product.imageUrl);
       const targetUrl = upgradedUrl ?? assets.imageUrl;
       if (!product.imageUrl || product.imageUrl !== targetUrl) {

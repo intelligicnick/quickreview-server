@@ -1,7 +1,10 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,17 +14,12 @@ import { Location } from '../locations/location.entity';
 import { MANAGER_ROLES } from '../members/member-role.enum';
 import { MembersService } from '../members/members.service';
 import { User } from '../users/user.entity';
-import {
-  CreatePublicMenuOrderDto,
-  MenuOrderLineDto,
-  UpdateMenuOrderStatusDto,
-} from './dto/menu-order.dto';
+import { MenuOrderPlacementService } from './menu-order-placement.service';
+import { UpdateMenuOrderStatusDto } from './dto/menu-order.dto';
 import { applyMenuOrderSaleHandoff } from './menu-order-crm';
-import {
-  MenuOrder,
-  MenuOrderLineRecord,
-  MenuOrderStatus,
-} from './menu-order.entity';
+import { MenuOrder, MenuOrderStatus } from './menu-order.entity';
+import { CreatePublicMenuOrderDto } from './dto/menu-order.dto';
+import { RestaurantGuestOrderService } from '../restaurant-suite/restaurant-guest-order.service';
 
 function serializeOrder(order: MenuOrder) {
   return {
@@ -34,26 +32,13 @@ function serializeOrder(order: MenuOrder) {
     lines: order.lines,
     crmQuotationId: order.crmQuotationId,
     crmSaleId: order.crmSaleId,
+    restaurantTableId: order.restaurantTableId,
+    tableSessionId: order.tableSessionId,
+    orderSource: order.orderSource,
+    approvalStatus: order.approvalStatus,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
   };
-}
-
-function totalFromLines(lines: MenuOrderLineDto[]): number {
-  return lines.reduce((sum, line) => sum + line.priceInr * line.qty, 0);
-}
-
-function normalizeLines(lines: MenuOrderLineDto[]): MenuOrderLineRecord[] {
-  return lines.map((line) => ({
-    itemId: line.itemId,
-    variantId: line.variantId ?? null,
-    variantLabel: line.variantLabel?.trim() || null,
-    name: line.name.trim(),
-    priceInr: line.priceInr,
-    qty: line.qty,
-    comboId: line.comboId ?? null,
-    comboDetail: line.comboDetail?.trim() || null,
-  }));
 }
 
 @Injectable()
@@ -63,40 +48,17 @@ export class MenuOrderService {
     @InjectRepository(Location) private readonly locations: Repository<Location>,
     private readonly members: MembersService,
     private readonly crm: CrmService,
+    private readonly placement: MenuOrderPlacementService,
+    @Optional()
+    @Inject(forwardRef(() => RestaurantGuestOrderService))
+    private readonly restaurantGuest?: RestaurantGuestOrderService,
   ) {}
 
   async createPublicOrder(slug: string, dto: CreatePublicMenuOrderDto) {
-    const location = await this.locations.findOne({ where: { slug } });
-    if (!location) {
-      throw new NotFoundException({
-        code: ERROR_CODES.NOT_FOUND,
-        message: 'Menu not found',
-      });
+    if (dto.tableToken?.trim() && this.restaurantGuest) {
+      return this.restaurantGuest.placeGuestOrder(slug, dto);
     }
-    if (!location.menuCartEnabled) {
-      throw new BadRequestException({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Ordering is not enabled for this menu',
-      });
-    }
-    const lines = normalizeLines(dto.lines);
-    const totalInr = totalFromLines(dto.lines);
-    if (totalInr <= 0) {
-      throw new BadRequestException({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Order total must be greater than zero',
-      });
-    }
-    const order = this.orders.create({
-      locationId: location.id,
-      status: MenuOrderStatus.NEW,
-      guestMobile: dto.guestMobile?.trim() || null,
-      note: dto.note?.trim() || null,
-      totalInr,
-      lines,
-    });
-    await this.orders.save(order);
-    return serializeOrder(order);
+    return this.placement.placeBySlug(slug, dto);
   }
 
   async listForLocation(user: User, locationId: string, limit = 50) {

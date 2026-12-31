@@ -26,6 +26,12 @@ export type PluginFunctionDefinition = {
   placementId: string;
 };
 
+export type PluginModuleCatalogEntry = {
+  id: string;
+  name: string;
+  planCodes?: string[];
+};
+
 export type PluginListingJson = {
   category: string;
   iconUrl?: string | null;
@@ -36,6 +42,8 @@ export type PluginListingJson = {
   configSchema?: PluginConfigSchema;
   functionDefinition?: PluginFunctionDefinition;
   pricing?: PluginPricingListing;
+  eligibleBusinessCategories?: string[];
+  moduleCatalog?: PluginModuleCatalogEntry[];
 };
 
 export type BusinessPluginConfig = Record<string, unknown> & {

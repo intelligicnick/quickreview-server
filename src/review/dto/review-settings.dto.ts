@@ -27,6 +27,7 @@ export class UpdateReviewSettingsDto {
   @MaxLength(120, { each: true })
   reviewQuestions?: string[];
 
+  /** Ignored. Accepted so older clients keep working. */
   @IsOptional()
   @IsBoolean()
   askUnhappyPhone?: boolean;
@@ -45,7 +46,7 @@ export class ReviewDraftAnswerDto {
 export class SuggestReviewDraftsDto {
   @Type(() => Number)
   @IsInt()
-  @Min(4)
+  @Min(1)
   @Max(5)
   stars: number;
 

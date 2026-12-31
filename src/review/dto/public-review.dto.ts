@@ -15,6 +15,7 @@ export class RecordReviewEventDto {
   @MaxLength(2000)
   message?: string;
 
+  /** Ignored. Accepted so older clients keep working. */
   @IsOptional()
   @IsString()
   @MaxLength(32)

@@ -381,7 +381,8 @@ export class RevisitService {
     const qb = this.customers
       .createQueryBuilder('c')
       .where('c.businessId = :businessId', { businessId: location.businessId })
-      .orderBy('c.lastVisitAt', 'DESC', 'NULLS LAST')
+      .orderBy('CASE WHEN c.lastVisitAt IS NULL THEN 1 ELSE 0 END', 'ASC')
+      .addOrderBy('c.lastVisitAt', 'DESC')
       .take(limit);
 
     const search = query.search?.trim();
@@ -755,8 +756,8 @@ export class RevisitService {
     }
     await this.subscriptions.assertProductLive(locationId, BillingProduct.QUICK_MENU, {
       expired:
-        'Quick Revisit is offline because the QuickCommerce plan expired. If you own this business, please renew.',
-      inactive: 'Quick Revisit is locked until QuickCommerce is activated for this shop.',
+        'Quick Revisit is offline because the QuickPick plan expired. If you own this business, please renew.',
+      inactive: 'Quick Revisit is locked until QuickPick is activated for this shop.',
     });
   }
 

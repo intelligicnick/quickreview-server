@@ -2,9 +2,14 @@ import { BadRequestException } from '@nestjs/common';
 import { ERROR_CODES } from '../common/constants';
 import type { PluginHandler, PluginHandlerMeta } from './plugin-handler.interface';
 import { qrAppearanceHandler } from './handlers/qr-appearance.handler';
+import { quickcommerceRestaurantSuiteHandler } from './handlers/quickcommerce-restaurant-suite.handler';
 import { whatsappReviewTemplateHandler } from './handlers/whatsapp-review-template.handler';
 
-const HANDLERS: PluginHandler[] = [whatsappReviewTemplateHandler, qrAppearanceHandler];
+const HANDLERS: PluginHandler[] = [
+  whatsappReviewTemplateHandler,
+  qrAppearanceHandler,
+  quickcommerceRestaurantSuiteHandler,
+];
 
 const byId = new Map(HANDLERS.map((h) => [h.id, h]));
 

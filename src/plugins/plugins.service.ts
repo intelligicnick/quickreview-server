@@ -24,6 +24,8 @@ import { PluginRegistry } from './entities/plugin-registry.entity';
 import { getPluginHandler } from './plugin-handler.registry';
 import type { BusinessPluginConfig, PluginListingJson } from './plugin-listing.types';
 import { pluginsEnabled } from './plugins-enabled';
+import { RESTAURANT_SUITE_SLUG } from '../restaurant-suite/restaurant-module-ids';
+import { BusinessCategory } from '../catalog/business-category.enum';
 
 const CACHE_TTL_MS = 60_000;
 
@@ -163,6 +165,7 @@ export class PluginsService {
     for (const row of rows) {
       if (row.publicationStatus === PluginPublicationStatus.ARCHIVED) continue;
       if (!(await this.pricingAllowed(businessId, row.listing))) continue;
+      if (!(await this.meetsCategoryEligibility(businessId, row.listing))) continue;
       if (category && row.listing.category !== category) continue;
       if (needle) {
         const hay = `${row.name} ${row.shortDescription} ${row.slug}`.toLowerCase();
@@ -230,6 +233,15 @@ export class PluginsService {
         code: ERROR_CODES.PAYMENT_REQUIRED,
         message: 'Your plan does not include this plugin',
       });
+    }
+    if (plugin.slug === RESTAURANT_SUITE_SLUG) {
+      const eligible = await this.businessHasRestaurantCategory(businessId);
+      if (!eligible) {
+        throw new ForbiddenException({
+          code: ERROR_CODES.FORBIDDEN,
+          message: 'Restaurant Suite requires at least one restaurant or bakery location',
+        });
+      }
     }
 
     const handler = getPluginHandler(plugin.handlerId);
@@ -401,6 +413,31 @@ export class PluginsService {
       });
     }
     return { row, plugin };
+  }
+
+  private async meetsCategoryEligibility(
+    businessId: string,
+    listing: PluginListingJson,
+  ): Promise<boolean> {
+    const eligible = listing.eligibleBusinessCategories;
+    if (!eligible?.length) return true;
+    const count = await this.locations
+      .createQueryBuilder('l')
+      .where('l.businessId = :businessId', { businessId })
+      .andWhere('l.businessCategory IN (:...cats)', { cats: eligible })
+      .getCount();
+    return count > 0;
+  }
+
+  private async businessHasRestaurantCategory(businessId: string): Promise<boolean> {
+    const count = await this.locations
+      .createQueryBuilder('l')
+      .where('l.businessId = :businessId', { businessId })
+      .andWhere('l.businessCategory IN (:...cats)', {
+        cats: [BusinessCategory.RESTAURANT, BusinessCategory.BAKERY],
+      })
+      .getCount();
+    return count > 0;
   }
 
   private toStoreCard(

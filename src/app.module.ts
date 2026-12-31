@@ -25,6 +25,7 @@ import { UsersModule } from './users/users.module';
 import { CounterSaleModule } from './counter-sale/counter-sale.module';
 import { CrmModule } from './crm/crm.module';
 import { PluginsModule } from './plugins/plugins.module';
+import { RestaurantSuiteModule } from './restaurant-suite/restaurant-suite.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { PluginsModule } from './plugins/plugins.module';
     CounterSaleModule,
     CrmModule,
     PluginsModule,
+    RestaurantSuiteModule,
   ],
   controllers: [HealthController],
   providers: [

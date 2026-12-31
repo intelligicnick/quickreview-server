@@ -25,6 +25,8 @@ import { AuthTokenType } from './auth-token-type.enum';
 import { LoginDto } from './dto/login.dto';
 import { normalizeMobile } from '../revisit/normalize-mobile';
 import { RegisterDto } from './dto/register.dto';
+import { StaffPinService } from '../members/staff-pin.service';
+import { StaffPinLoginDto } from './dto/staff-pin.dto';
 
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
@@ -44,7 +46,13 @@ export class AuthService {
     private readonly mail: MailService,
     @InjectRepository(AuthToken)
     private readonly tokens: Repository<AuthToken>,
+    private readonly staffPin: StaffPinService,
   ) {}
+
+  async loginStaffPin(dto: StaffPinLoginDto): Promise<AuthPayload> {
+    const { user } = await this.staffPin.verifyStaffPin(dto.businessId, dto.email, dto.pin);
+    return this.issueSession(user);
+  }
 
   async register(dto: RegisterDto): Promise<AuthPayload> {
     const email = dto.email.toLowerCase().trim();

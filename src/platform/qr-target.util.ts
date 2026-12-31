@@ -17,6 +17,16 @@ export function commerceHubPublicUrl(appUrl: string, slug: string): string {
   return `${base}${commerceHubPublicPath(slug)}`;
 }
 
+export function commerceHubTablePublicUrl(
+  appUrl: string,
+  slug: string,
+  tableToken: string,
+): string {
+  const base = commerceHubPublicUrl(appUrl, slug);
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}t=${encodeURIComponent(tableToken.trim())}`;
+}
+
 export function qrClaimUrl(appUrl: string, code: string): string {
   const base = appUrl.replace(/\/$/, '');
   return `${base}/q/${encodeURIComponent(code)}`;

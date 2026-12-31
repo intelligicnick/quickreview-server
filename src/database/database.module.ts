@@ -38,6 +38,20 @@ import { BusinessPluginInstallation } from '../plugins/entities/business-plugin-
 import { PluginRegistry } from '../plugins/entities/plugin-registry.entity';
 import { MenuOrder } from '../menu/menu-order.entity';
 import { MenuCombo } from '../menu/menu-combo.entity';
+import {
+  RestaurantItemKitchenSection,
+  RestaurantKotEvent,
+  RestaurantManagerApproval,
+  RestaurantMenuSchedule,
+  RestaurantReservation,
+  RestaurantSection,
+  RestaurantServiceRequest,
+  RestaurantSessionBill,
+  RestaurantTable,
+  RestaurantTableSession,
+  RestaurantUpsellRule,
+  RestaurantWaitlistEntry,
+} from '../restaurant-suite/entities';
 
 export const ENTITIES = [
   User,
@@ -73,6 +87,18 @@ export const ENTITIES = [
   CrmWorkspace,
   PluginRegistry,
   BusinessPluginInstallation,
+  RestaurantSection,
+  RestaurantTable,
+  RestaurantTableSession,
+  RestaurantServiceRequest,
+  RestaurantKotEvent,
+  RestaurantSessionBill,
+  RestaurantItemKitchenSection,
+  RestaurantMenuSchedule,
+  RestaurantUpsellRule,
+  RestaurantReservation,
+  RestaurantWaitlistEntry,
+  RestaurantManagerApproval,
   ...PLATFORM_ENTITIES,
 ];
 

@@ -12,7 +12,7 @@ import {
 import { newId } from '../common/utils/crypto';
 import { MenuItem } from './menu-item.entity';
 
-/** Product-specific size/portion option (QuickCommerce — not shared across a category). */
+/** Product-specific size/portion option (QuickPick — not shared across a category). */
 @Entity('menu_item_price_options')
 export class MenuItemPriceOption {
   @PrimaryColumn({ type: 'varchar', length: 36 })

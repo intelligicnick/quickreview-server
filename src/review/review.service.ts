@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ERROR_CODES } from '../common/constants';
@@ -19,13 +19,10 @@ import { RecordReviewEventDto } from './dto/public-review.dto';
 import { LocationReviewSettings } from './location-review-settings.entity';
 import {
   normalizeDraftAnswers,
-  resolveAnswerOptionsPerQuestion,
   resolveReviewQuestions,
-  type ReviewDraftAnswer,
 } from './review-questions.constants';
 import { ReviewDraftService } from './review-draft.service';
 import { reviewAiPresetForCategory } from './review-ai-presets';
-import { ReviewDraftAnswerDto } from './dto/review-settings.dto';
 import { ReviewEventKind } from './review-event-kind.enum';
 import { ReviewEvent } from './review-event.entity';
 
@@ -83,11 +80,9 @@ export class ReviewService {
       googlePlaceId: placeId,
       googleReviewUrl: placeId ? googleWriteReviewUrl(placeId) : null,
       reviewQuestions,
-      answerOptionsPerQuestion: resolveAnswerOptionsPerQuestion(
-        settings.keywords,
-        reviewQuestions.length,
-      ),
-      askUnhappyPhone: settings.askUnhappyPhone ?? true,
+      // Kept for older clients. Guests write their own answers and stay anonymous.
+      answerOptionsPerQuestion: reviewQuestions.map((): string[] => []),
+      askUnhappyPhone: false,
     };
   }
 
@@ -115,8 +110,7 @@ export class ReviewService {
           message: 'Please share a short message',
         });
       }
-      const guestPhone = dto.guestPhone?.trim().slice(0, 32) || null;
-      await this.record(location.id, ReviewEventKind.PRIVATE_FEEDBACK, stars, message, guestPhone);
+      await this.record(location.id, ReviewEventKind.PRIVATE_FEEDBACK, stars, message);
       return { recorded: true };
     }
 
@@ -136,10 +130,9 @@ export class ReviewService {
     await this.assertQuickReviewLive(location.id);
     const settings = await this.ensureSettingsRow(location.id);
     const questions = resolveReviewQuestions(settings.reviewQuestions);
-    const answers = dto.answers ?? [];
-    const normalized = normalizeDraftAnswers(questions, answers);
+    const normalized = normalizeDraftAnswers(questions, dto.answers ?? []);
     const withContent = normalized.filter((row) => row.answer.trim().length >= 2);
-    if (answers.length > 0 && !withContent.length) {
+    if (!withContent.length) {
       throw new BadRequestException({
         code: ERROR_CODES.VALIDATION_ERROR,
         message: 'Please answer at least one question',
@@ -153,7 +146,7 @@ export class ReviewService {
       location,
       dto.stars,
       keywords,
-      withContent as ReviewDraftAnswer[],
+      withContent,
       exclude,
     );
     const generationsRemaining = this.drafts.recordFrameGeneration(code, sessionKey);
@@ -174,7 +167,7 @@ export class ReviewService {
       locationId,
       keywords: row.keywords ?? [],
       reviewQuestions: resolveReviewQuestions(row.reviewQuestions),
-      askUnhappyPhone: row.askUnhappyPhone ?? true,
+      askUnhappyPhone: false,
     };
   }
 
@@ -194,15 +187,12 @@ export class ReviewService {
     if (dto.reviewQuestions !== undefined) {
       row.reviewQuestions = dto.reviewQuestions.map((q) => q.trim()).filter(Boolean).slice(0, 5);
     }
-    if (dto.askUnhappyPhone !== undefined) {
-      row.askUnhappyPhone = dto.askUnhappyPhone;
-    }
     await this.reviewSettings.save(row);
     return {
       locationId,
       keywords: row.keywords,
       reviewQuestions: resolveReviewQuestions(row.reviewQuestions),
-      askUnhappyPhone: row.askUnhappyPhone ?? true,
+      askUnhappyPhone: false,
     };
   }
 
@@ -246,7 +236,7 @@ export class ReviewService {
       guestReviewQuestions: resolveReviewQuestions(settings.reviewQuestions),
       businessCategory: location.businessCategory ?? null,
       suggestedReviewAi: reviewAiPresetForCategory(location.businessCategory),
-      askUnhappyPhone: settings.askUnhappyPhone ?? true,
+      askUnhappyPhone: false,
       stats: {
         pageViews,
         stars,
@@ -274,14 +264,8 @@ export class ReviewService {
       id: row.id,
       stars: row.stars,
       message: row.message,
-      guestPhone: row.guestPhone,
       createdAt: row.createdAt,
     }));
-  }
-
-  private async keywordsForLocation(locationId: string): Promise<string[]> {
-    const row = await this.reviewSettings.findOne({ where: { locationId } });
-    return row?.keywords ?? [];
   }
 
   private async ensureSettingsRow(locationId: string): Promise<LocationReviewSettings> {
@@ -305,7 +289,6 @@ export class ReviewService {
     kind: ReviewEventKind,
     stars: number | null,
     message: string | null,
-    guestPhone: string | null = null,
   ) {
     await this.events.save(
       this.events.create({
@@ -313,7 +296,7 @@ export class ReviewService {
         kind,
         stars,
         message,
-        guestPhone,
+        guestPhone: null,
       }),
     );
   }

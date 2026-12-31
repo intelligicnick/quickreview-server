@@ -46,6 +46,11 @@ export class MenuOrderLineDto {
   @IsString()
   @MaxLength(500)
   comboDetail?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  prepInstructions?: string | null;
 }
 
 export class CreatePublicMenuOrderDto {
@@ -64,6 +69,21 @@ export class CreatePublicMenuOrderDto {
   @IsString()
   @MaxLength(32)
   guestMobile?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(48)
+  tableToken?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  guestSessionKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  idempotencyKey?: string;
 }
 
 export class UpdateMenuOrderStatusDto {

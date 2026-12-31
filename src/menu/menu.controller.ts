@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -16,14 +17,18 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { User } from '../users/user.entity';
 import {
+  BulkMenuAvailabilityDto,
   CreateMenuCategoryDto,
   CreateMenuItemDto,
+  MenuItemsQueryDto,
   QuickCommerceSetupDto,
+  ReorderMenuDto,
   UpdateMenuCategoryDto,
   UpdateMenuItemDto,
   UpdateMenuSettingsDto,
 } from './dto/menu.dto';
 import type { UploadedImageFile } from '../scan/uploaded-file.type';
+import { MENU_UPLOAD_MAX_BYTES } from './menu-photo.storage';
 import { MenuService } from './menu.service';
 import { MenuOrderService } from './menu-order.service';
 import { UpdateMenuOrderStatusDto } from './dto/menu-order.dto';
@@ -48,17 +53,57 @@ export class MenuController {
     return { ...hub, combos };
   }
 
+  @Get(':locationId/quickmenu/workspace')
+  async workspace(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+  ) {
+    const workspace = await this.menu.workspace(user, locationId);
+    const unresolvedCombos: { id: string; name: string; reason: string }[] = [];
+    const combos = await this.menuCombos.listForLocation(locationId, { unresolved: unresolvedCombos });
+    const counts = { ...workspace.counts, combos: combos.length + unresolvedCombos.length };
+    return { ...workspace, counts, combos, unresolvedCombos };
+  }
+
+  @Get(':locationId/quickmenu/items')
+  listItems(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Query() query: MenuItemsQueryDto,
+  ) {
+    return this.menu.listItems(user, locationId, query);
+  }
+
+  @Post(':locationId/quickmenu/reorder')
+  reorder(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Body() dto: ReorderMenuDto,
+  ) {
+    return this.menu.reorder(user, locationId, dto);
+  }
+
+  @Patch(':locationId/quickmenu/bulk-availability')
+  bulkAvailability(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Body() dto: BulkMenuAvailabilityDto,
+  ) {
+    return this.menu.bulkAvailability(user, locationId, dto);
+  }
+
   @Post(':locationId/quickmenu/setup')
   completeSetup(
     @CurrentUser() user: User,
     @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
     @Body() dto: QuickCommerceSetupDto,
+    @Query('compact') compact?: string,
   ) {
-    return this.menu.completeSetup(user, locationId, dto);
+    return this.menu.completeSetup(user, locationId, dto, compact === '1');
   }
 
   @Post(':locationId/quickmenu/banner')
-  @UseInterceptors(FileInterceptor('image', { limits: { fileSize: 4 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('image', { limits: { fileSize: MENU_UPLOAD_MAX_BYTES } }))
   uploadCatalogBanner(
     @CurrentUser() user: User,
     @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
@@ -83,8 +128,9 @@ export class MenuController {
     @CurrentUser() user: User,
     @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
     @Body() dto: UpdateMenuSettingsDto,
+    @Query('compact') compact?: string,
   ) {
-    return this.menu.updateSettings(user, locationId, dto);
+    return this.menu.updateSettings(user, locationId, dto, compact === '1');
   }
 
   @Post(':locationId/quickmenu/categories')
@@ -102,8 +148,9 @@ export class MenuController {
     @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
     @Param('categoryId', new ParseUUIDPipe({ version: '4' })) categoryId: string,
     @Body() dto: UpdateMenuCategoryDto,
+    @Query('compact') compact?: string,
   ) {
-    return this.menu.updateCategory(user, locationId, categoryId, dto);
+    return this.menu.updateCategory(user, locationId, categoryId, dto, compact === '1');
   }
 
   @Delete(':locationId/quickmenu/categories/:categoryId')
@@ -145,7 +192,7 @@ export class MenuController {
   }
 
   @Post(':locationId/quickmenu/items/:itemId/photos/:slot')
-  @UseInterceptors(FileInterceptor('image', { limits: { fileSize: 4 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('image', { limits: { fileSize: MENU_UPLOAD_MAX_BYTES } }))
   uploadItemPhoto(
     @CurrentUser() user: User,
     @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,

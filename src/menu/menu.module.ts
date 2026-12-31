@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Location } from '../locations/location.entity';
 import { MembersModule } from '../members/members.module';
@@ -18,12 +18,16 @@ import { MenuOrder } from './menu-order.entity';
 import { MenuOrderService } from './menu-order.service';
 import { MenuCombo } from './menu-combo.entity';
 import { MenuComboService } from './menu-combo.service';
+import { MenuPricingService } from './menu-pricing.service';
+import { MenuOrderPlacementService } from './menu-order-placement.service';
+import { RestaurantSuiteModule } from '../restaurant-suite/restaurant-suite.module';
 
 @Module({
   imports: [
     MembersModule,
     PlatformModule,
     CrmModule,
+    forwardRef(() => RestaurantSuiteModule),
     TypeOrmModule.forFeature([
       MenuCategory,
       MenuCategoryPriceVariant,
@@ -37,7 +41,19 @@ import { MenuComboService } from './menu-combo.service';
     ]),
   ],
   controllers: [MenuController, PublicMenuController, PublicCommerceHubController],
-  providers: [MenuService, MenuOrderService, MenuComboService],
-  exports: [MenuService, MenuOrderService, MenuComboService],
+  providers: [
+    MenuService,
+    MenuOrderService,
+    MenuComboService,
+    MenuPricingService,
+    MenuOrderPlacementService,
+  ],
+  exports: [
+    MenuService,
+    MenuOrderService,
+    MenuComboService,
+    MenuOrderPlacementService,
+    MenuPricingService,
+  ],
 })
 export class MenuModule {}

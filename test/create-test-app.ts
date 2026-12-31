@@ -28,6 +28,8 @@ import { MailModule } from '../src/mail/mail.module';
 import { MailService } from '../src/mail/mail.service';
 import { MembersModule } from '../src/members/members.module';
 import { UsersModule } from '../src/users/users.module';
+import { ScanModule } from '../src/scan/scan.module';
+import { RevisitModule } from '../src/revisit/revisit.module';
 import { CrmModule } from '../src/crm/crm.module';
 import { PluginsModule } from '../src/plugins/plugins.module';
 import { MemoryMailService } from './memory-mail.service';
@@ -78,6 +80,8 @@ export async function createTestApp(): Promise<{
       ConnectModule,
       DesignModule,
       MenuModule,
+      ScanModule,
+      RevisitModule,
       CrmModule,
       PluginsModule,
     ],

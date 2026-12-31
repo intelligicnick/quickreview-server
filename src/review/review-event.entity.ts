@@ -20,6 +20,7 @@ export class ReviewEvent {
   @Column({ type: 'varchar', length: 2000, nullable: true })
   message: string | null;
 
+  /** Legacy column. No longer written or returned. */
   @Column({ type: 'varchar', length: 32, nullable: true })
   guestPhone: string | null;
 

@@ -242,6 +242,7 @@ describe('QuickMenu (Phase 8)', () => {
             qty: 2,
           },
         ],
+        idempotencyKey: 'thali-retry',
         note: 'Less spice',
         guestMobile: '9999888877',
       })
@@ -249,6 +250,22 @@ describe('QuickMenu (Phase 8)', () => {
 
     expect(placed.body.data.status).toBe('new');
     expect(placed.body.data.totalInr).toBe(500);
+
+    const retry = {
+      lines: [{ itemId: item.body.data.id, name: 'Thali', priceInr: 250, qty: 2 }],
+      note: 'Less spice', guestMobile: '9999888877', idempotencyKey: 'thali-retry',
+    };
+    const endpoint = '/api/public/menu/' + slug + '/orders';
+    const repeated = await request(app.getHttpServer()).post(endpoint).send(retry).expect(201);
+    expect(repeated.body.data.id).toBe(placed.body.data.id);
+    await request(app.getHttpServer()).post(endpoint).send({ ...retry, note: 'Changed' }).expect(409);
+    const other = await verifiedOwnerWithLocation();
+    const otherMenu = '/api/locations/' + other.locationId + '/quickmenu';
+    const otherAuth = { Authorization: 'Bearer ' + other.token };
+    const otherHub = await request(app.getHttpServer()).get(otherMenu).set(otherAuth).expect(200);
+    await request(app.getHttpServer()).patch(otherMenu).set(otherAuth).send({ menuCartEnabled: true }).expect(200);
+    await request(app.getHttpServer()).post('/api/public/menu/' + otherHub.body.data.slug + '/orders')
+      .send(retry).expect(409);
 
     const listed = await request(app.getHttpServer())
       .get(`/api/locations/${locationId}/quickmenu/orders`)

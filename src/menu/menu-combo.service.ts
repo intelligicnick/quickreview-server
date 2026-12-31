@@ -13,6 +13,7 @@ import { User } from '../users/user.entity';
 import { CreateMenuComboDto, UpdateMenuComboDto } from './dto/menu-combo.dto';
 import { MenuCombo, type MenuComboLineRef } from './menu-combo.entity';
 import { comboPriceFromSubtotal } from './menu-combo.util';
+import { lockMenuItems } from './menu-write';
 import { MenuService } from './menu.service';
 
 type CatalogItem = {
@@ -63,20 +64,26 @@ export class MenuComboService {
     private readonly menu: MenuService,
   ) {}
 
-  async listForLocation(locationId: string, opts?: { availableOnly?: boolean }): Promise<SerializedMenuCombo[]> {
+  async listForLocation(locationId: string, opts?: {
+    availableOnly?: boolean;
+    unresolved?: { id: string; name: string; reason: string }[];
+  }): Promise<SerializedMenuCombo[]> {
     const rows = await this.combos.find({
       where: { locationId },
       order: { sortOrder: 'ASC', createdAt: 'ASC' },
     });
-    const catalog = await this.menu.exportCatalogItems(locationId);
+    const catalog = await this.menu.comboCatalog(locationId, rows.flatMap((row) => row.lines));
     const out: SerializedMenuCombo[] = [];
     for (const row of rows) {
       try {
         const serialized = this.serializeCombo(row, catalog);
         if (opts?.availableOnly && (!row.isAvailable || serialized.lines.length < 2)) continue;
         out.push(serialized);
-      } catch {
-        if (!opts?.availableOnly) continue;
+      } catch (error) {
+        if (opts?.unresolved && !(error instanceof BadRequestException)) throw error;
+        if (error instanceof BadRequestException) {
+          opts?.unresolved?.push({ id: row.id, name: row.name, reason: error.message });
+        }
       }
     }
     return out;
@@ -84,8 +91,8 @@ export class MenuComboService {
 
   async create(user: User, locationId: string, dto: CreateMenuComboDto) {
     await this.assertManager(user, locationId);
-    const catalog = await this.menu.exportCatalogItems(locationId);
     const lines = this.normalizeLines(dto.lines);
+    const catalog = await this.menu.comboCatalog(locationId, lines);
     this.validateResolvable(lines, catalog);
     const row = this.combos.create({
       locationId,
@@ -97,7 +104,7 @@ export class MenuComboService {
       isAvailable: dto.isAvailable ?? true,
       sortOrder: await this.nextSortOrder(locationId),
     });
-    await this.combos.save(row);
+    await this.saveWithItems(row);
     return this.serializeCombo(row, catalog);
   }
 
@@ -105,18 +112,23 @@ export class MenuComboService {
     await this.assertManager(user, locationId);
     const row = await this.combos.findOne({ where: { id: comboId, locationId } });
     if (!row) throw this.notFound('Combo not found');
-    const catalog = await this.menu.exportCatalogItems(locationId);
     if (dto.name !== undefined) row.name = dto.name.trim();
     if (dto.description !== undefined) row.description = dto.description?.trim() || null;
-    if (dto.lines !== undefined) {
-      row.lines = this.normalizeLines(dto.lines);
-      this.validateResolvable(row.lines, catalog);
-    }
+    if (dto.lines !== undefined) row.lines = this.normalizeLines(dto.lines);
+    const catalog = await this.menu.comboCatalog(locationId, row.lines);
+    if (dto.lines !== undefined) this.validateResolvable(row.lines, catalog);
     if (dto.discountType !== undefined) row.discountType = dto.discountType;
     if (dto.discountValue !== undefined) row.discountValue = dto.discountValue;
     if (dto.isAvailable !== undefined) row.isAvailable = dto.isAvailable;
-    await this.combos.save(row);
+    await this.saveWithItems(row);
     return this.serializeCombo(row, catalog);
+  }
+
+  private saveWithItems(row: MenuCombo) {
+    return this.combos.manager.transaction(async (manager) => {
+      await lockMenuItems(manager, row.locationId, row.lines.map((line) => line.itemId));
+      await manager.save(row);
+    });
   }
 
   async remove(user: User, locationId: string, comboId: string) {

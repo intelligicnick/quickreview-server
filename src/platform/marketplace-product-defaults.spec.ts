@@ -13,8 +13,8 @@ describe('marketplace-product-defaults', () => {
     );
   });
 
-  it('matches QuickCommerce table tent', () => {
-    expect(defaultAssetsForProductName('Menu table tent — QuickCommerce')?.imageUrl).toBe(
+  it.each(['QuickPick', 'QuickCommerce'])('matches %s menu products', (brand) => {
+    expect(defaultAssetsForProductName(`${brand} menu`)?.imageUrl).toBe(
       '/marketplace/tent-menu-5x7.svg',
     );
   });

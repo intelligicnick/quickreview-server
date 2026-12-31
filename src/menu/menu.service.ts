@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -30,9 +31,12 @@ import {
 } from '../catalog/catalog-config';
 import { BusinessCategory } from '../catalog/business-category.enum';
 import {
+  BulkMenuAvailabilityDto,
   CreateMenuCategoryDto,
   CreateMenuItemDto,
+  MenuItemsQueryDto,
   QuickCommerceSetupDto,
+  ReorderMenuDto,
   UpdateMenuCategoryDto,
   MenuCategoryPriceVariantDto,
   MenuItemPriceOptionDto,
@@ -42,6 +46,8 @@ import {
 } from './dto/menu.dto';
 import { MenuCategoryPriceVariant } from './menu-category-price-variant.entity';
 import { MenuCategory } from './menu-category.entity';
+import { MenuCombo, type MenuComboLineRef } from './menu-combo.entity';
+import { MenuOrder, MenuOrderStatus } from './menu-order.entity';
 import { MenuItemPriceOption } from './menu-item-price-option.entity';
 import { MenuItemVariantPrice } from './menu-item-variant-price.entity';
 import { MenuItem } from './menu-item.entity';
@@ -69,7 +75,19 @@ import {
   slugifyMenuSlug,
 } from './menu.util';
 import { copyTabsWithOrders } from './menu-orders-tab';
+import { lockMenuItems, menuWriteLock, reorderMenu } from './menu-write';
 import type { UploadedImageFile } from '../scan/uploaded-file.type';
+
+function groupById<T>(rows: T[], key: (row: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const id = key(row);
+    const bucket = groups.get(id) ?? [];
+    bucket.push(row);
+    groups.set(id, bucket);
+  }
+  return groups;
+}
 
 @Injectable()
 export class MenuService {
@@ -92,17 +110,18 @@ export class MenuService {
 
   async merchantHub(user: User, locationId: string) {
     const location = await this.getLocationForMember(user, locationId);
+    const details = await this.merchantDetails(location);
+    return { ...details, categories: await this.loadCategories(locationId) };
+  }
+
+  private async merchantDetails(location: Location) {
+    const locationId = location.id;
     await this.ensureLegacyQuickCommerceSetup(location);
     const slug = await this.ensureLocationSlug(location);
-    const [menuAccess, categories] = await Promise.all([
-      this.subscriptions.getProductAccess(locationId, BillingProduct.QUICK_MENU),
-      this.loadCategories(locationId),
-    ]);
+    const menuAccess = await this.subscriptions.getProductAccess(locationId, BillingProduct.QUICK_MENU);
     const appUrl = this.config.get<string>('APP_URL') ?? 'http://localhost:5173';
     const copy = catalogCopyForLocation(location.businessCategory, location.menuMode);
-    const priceVariantScope = usesCategoryPriceVariants(location.businessCategory, location.menuMode)
-      ? 'category'
-      : 'product';
+    const priceVariantScope = this.priceVariantScope(location);
     return {
       locationId,
       locationName: location.name,
@@ -137,8 +156,97 @@ export class MenuService {
         location.catalogGuestLayout,
         copy.presentation,
       ),
-      categories,
     };
+  }
+
+  async workspace(user: User, locationId: string) {
+    const { location, member } = await this.locationMembership(user, locationId);
+    const details = await this.merchantDetails(location);
+    const canManage = member === null || MANAGER_ROLES.includes(member.role);
+    const [rows, stats, newOrders] = await Promise.all([
+      this.categories.find({
+        where: { locationId },
+        relations: { priceVariants: details.priceVariantScope === 'category' },
+        order: { sortOrder: 'ASC', id: 'ASC' },
+      }),
+      this.items.createQueryBuilder('item')
+        .select('item.categoryId', 'categoryId')
+        .addSelect('COUNT(*)', 'total')
+        .addSelect('SUM(CASE WHEN item.isFeatured THEN 1 ELSE 0 END)', 'featured')
+        .addSelect('SUM(CASE WHEN item.isAvailable THEN 0 ELSE 1 END)', 'unavailable')
+        .where('item.locationId = :locationId', { locationId })
+        .groupBy('item.categoryId')
+        .getRawMany<{ categoryId: string; total: string; featured: string; unavailable: string }>(),
+      canManage ? this.items.manager.countBy(MenuOrder, { locationId, status: MenuOrderStatus.NEW }) : 0,
+    ]);
+    const counts = { total: 0, featured: 0, unavailable: 0, newOrders };
+    const itemCounts = new Map<string, number>();
+    for (const stat of stats) {
+      itemCounts.set(stat.categoryId, Number(stat.total));
+      counts.total += Number(stat.total);
+      counts.featured += Number(stat.featured);
+      counts.unavailable += Number(stat.unavailable);
+    }
+    // Small catalogues can share one bounded snapshot across the editor and live preview.
+    const items = counts.total > 0 && counts.total <= 100
+      ? await this.items.find({ where: { locationId }, order: { sortOrder: 'ASC', id: 'ASC' }, take: 100 })
+      : [];
+    const byCategory = groupById(items, (item) => item.categoryId);
+    const pricing = await this.loadItemPricing(details.priceVariantScope, items.map((item) => item.id));
+    const categories = rows.map((row) => {
+      const variants = (row.priceVariants ?? []).sort((a, b) => a.sortOrder - b.sortOrder);
+      return {
+        ...this.categoryFields(row, variants),
+        items: (byCategory.get(row.id) ?? []).map((item) => details.priceVariantScope === 'product'
+          ? this.serializeItemWithProductOptions(item, pricing.optionsByItem.get(item.id) ?? [])
+          : this.serializeItemWithVariants(item, variants, pricing.pricesByItem.get(item.id) ?? [])),
+        itemCount: itemCounts.get(row.id) ?? 0,
+      };
+    });
+    return {
+      ...details, categories, counts, complete: items.length === counts.total,
+      canManage,
+    };
+  }
+
+  async listItems(user: User, locationId: string, query: MenuItemsQueryDto) {
+    const location = await this.getLocationForMember(user, locationId);
+    const qb = this.items.createQueryBuilder('item')
+      .innerJoin('item.category', 'category', 'category.locationId = :locationId')
+      .where('item.locationId = :locationId', { locationId });
+    const q = query.q?.trim().toLowerCase();
+    if (q) {
+      qb.andWhere('(INSTR(LOWER(item.name), :q) > 0 OR INSTR(LOWER(item.description), :q) > 0)', { q });
+    }
+    if (query.categoryId) qb.andWhere('item.categoryId = :categoryId', { categoryId: query.categoryId });
+    if (query.availability) {
+      qb.andWhere('item.isAvailable = :available', { available: query.availability === 'available' });
+    }
+    if (query.featured) qb.andWhere('item.isFeatured = :featured', { featured: query.featured === 'true' });
+    if (query.type) qb.andWhere('item.isNonVeg = :nonveg', { nonveg: query.type === 'nonveg' });
+    // Only the many-to-one category is joined here; price rows must not multiply the page.
+    const [rows, total] = await qb.orderBy('category.sortOrder', 'ASC')
+      .addOrderBy('category.id', 'ASC')
+      .addOrderBy('item.sortOrder', 'ASC')
+      .addOrderBy('item.id', 'ASC')
+      .offset((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .getManyAndCount();
+    return { items: await this.serializeFlatItems(location, rows), total };
+  }
+
+  async reorder(user: User, locationId: string, dto: ReorderMenuDto) {
+    await this.assertManager(user, locationId);
+    return this.items.manager.transaction((manager) => reorderMenu(manager, locationId, dto));
+  }
+
+  async bulkAvailability(user: User, locationId: string, dto: BulkMenuAvailabilityDto) {
+    await this.assertManager(user, locationId);
+    return this.items.manager.transaction(async (manager) => {
+      await lockMenuItems(manager, locationId, dto.ids);
+      await manager.update(MenuItem, { locationId, id: In(dto.ids) }, { isAvailable: dto.isAvailable });
+      return { updated: dto.ids.length };
+    });
   }
 
   async uploadItemPhoto(
@@ -246,7 +354,7 @@ export class MenuService {
     return { data, mimeType: 'image/webp' };
   }
 
-  async completeSetup(user: User, locationId: string, dto: QuickCommerceSetupDto) {
+  async completeSetup(user: User, locationId: string, dto: QuickCommerceSetupDto, compact = false) {
     await this.assertManager(user, locationId);
     const location = await this.getLocationForMember(user, locationId);
     const primary = dto.businessCategory;
@@ -257,10 +365,11 @@ export class MenuService {
     location.menuMode = menuModeForCategory(primary);
     location.quickCommerceSetupAt = new Date();
     await this.locations.save(location);
+    if (compact) return { locationId };
     return this.merchantHub(user, locationId);
   }
 
-  async updateSettings(user: User, locationId: string, dto: UpdateMenuSettingsDto) {
+  async updateSettings(user: User, locationId: string, dto: UpdateMenuSettingsDto, compact = false) {
     await this.assertManager(user, locationId);
     const location = await this.getLocationForMember(user, locationId);
     if (dto.menuMode !== undefined) location.menuMode = dto.menuMode;
@@ -279,6 +388,7 @@ export class MenuService {
       location.slug = await this.uniqueLocationSlug(normalized, location.id);
     }
     await this.locations.save(location);
+    if (compact) return this.merchantDetails(location);
     return this.merchantHub(user, locationId);
   }
 
@@ -308,6 +418,7 @@ export class MenuService {
     locationId: string,
     categoryId: string,
     dto: UpdateMenuCategoryDto,
+    compact = false,
   ) {
     await this.assertManager(user, locationId);
     const category = await this.findCategory(locationId, categoryId);
@@ -320,14 +431,26 @@ export class MenuService {
         await this.syncCategoryPriceVariants(category.id, dto.priceVariants);
       }
     }
+    if (compact) return { id: category.id };
     return this.loadCategorySnapshot(locationId, category.id);
   }
 
   async deleteCategory(user: User, locationId: string, categoryId: string) {
     await this.assertManager(user, locationId);
-    const result = await this.categories.delete({ id: categoryId, locationId });
-    if (!result.affected) throw this.notFound('Category not found');
-    return { deleted: true };
+    return this.categories.manager.transaction(async (manager) => {
+      const where = { id: categoryId, locationId };
+      // InnoDB's FK check for a racing insert must wait on the parent row.
+      const category = await manager.findOne(MenuCategory, {
+        where, select: { id: true }, lock: menuWriteLock(manager),
+      });
+      if (!category) throw this.notFound('Category not found');
+      const result = await manager.createQueryBuilder().delete().from(MenuCategory)
+        .where(where)
+        .andWhere('NOT EXISTS (SELECT 1 FROM menu_items WHERE categoryId = :categoryId)', { categoryId })
+        .execute();
+      if (!result.affected) throw new ConflictException('Move or delete the items in this category first.');
+      return { deleted: true };
+    });
   }
 
   async createItem(
@@ -382,7 +505,7 @@ export class MenuService {
     const item = await this.items.findOne({ where: { id: itemId, locationId } });
     if (!item) throw this.notFound('Item not found');
     if (dto.name !== undefined) item.name = dto.name.trim();
-    if (dto.description !== undefined) item.description = dto.description.trim() || null;
+    if (dto.description !== undefined) item.description = dto.description?.trim() || null;
     if (dto.priceInr !== undefined) item.priceInr = dto.priceInr;
     if (dto.isNonVeg !== undefined) item.isNonVeg = dto.isNonVeg;
     if (dto.isAvailable !== undefined) item.isAvailable = dto.isAvailable;
@@ -420,9 +543,15 @@ export class MenuService {
 
   async deleteItem(user: User, locationId: string, itemId: string) {
     await this.assertManager(user, locationId);
-    const result = await this.items.delete({ id: itemId, locationId });
-    if (!result.affected) throw this.notFound('Item not found');
-    return { deleted: true };
+    return this.items.manager.transaction(async (manager) => {
+      await lockMenuItems(manager, locationId, [itemId]);
+      const combos = await manager.find(MenuCombo, { where: { locationId }, select: { lines: true } });
+      if (combos.some((combo) => combo.lines.some((line) => line.itemId.toLowerCase() === itemId.toLowerCase()))) {
+        throw new ConflictException('Remove this item from its combos first.');
+      }
+      await manager.delete(MenuItem, { id: itemId, locationId });
+      return { deleted: true };
+    });
   }
 
   async getPublicHub(slug: string) {
@@ -440,7 +569,7 @@ export class MenuService {
       throw new HttpException(
         {
           code: ERROR_CODES.PAYMENT_REQUIRED,
-          message: 'Quick Commerce is not active for this business',
+          message: 'QuickPick is not active for this business',
         },
         HttpStatus.PAYMENT_REQUIRED,
       );
@@ -534,6 +663,15 @@ export class MenuService {
   }
 
   /** Flat item lookup for combo pricing. */
+  async comboCatalog(locationId: string, lines: MenuComboLineRef[]) {
+    const ids = [...new Set(lines.map((line) => line.itemId))];
+    if (!ids.length) return new Map<string, never>();
+    const location = await this.locations.findOneByOrFail({ id: locationId });
+    const rows = await this.items.findBy({ locationId, id: In(ids) });
+    const items = await this.serializeFlatItems(location, rows);
+    return new Map(items.map((item) => [item.id, item]));
+  }
+
   async exportCatalogItems(locationId: string) {
     const categories = await this.loadCategories(locationId);
     const map = new Map<
@@ -556,38 +694,16 @@ export class MenuService {
     return map;
   }
 
-  private async loadCategories(locationId: string, opts?: { hideUnavailable?: boolean }) {
+  private async loadCategories(locationId: string, opts?: { hideUnavailable?: boolean; categoryId?: string }) {
     const location = await this.locations.findOne({ where: { id: locationId } });
     const scope = location ? this.priceVariantScope(location) : 'product';
     const rows = await this.categories.find({
-      where: { locationId },
+      where: opts?.categoryId ? { locationId, id: opts.categoryId } : { locationId },
       order: { sortOrder: 'ASC' },
       relations: { items: true, priceVariants: scope === 'category' ? true : false },
     });
     const itemIds = rows.flatMap((category) => (category.items ?? []).map((item) => item.id));
-    const priceRows =
-      scope === 'category' && itemIds.length
-        ? await this.itemVariantPrices.find({ where: { itemId: In(itemIds) } })
-        : [];
-    const pricesByItem = new Map<string, MenuItemVariantPrice[]>();
-    for (const row of priceRows) {
-      const bucket = pricesByItem.get(row.itemId) ?? [];
-      bucket.push(row);
-      pricesByItem.set(row.itemId, bucket);
-    }
-    const optionRows =
-      scope === 'product' && itemIds.length
-        ? await this.itemPriceOptions.find({
-            where: { itemId: In(itemIds) },
-            order: { sortOrder: 'ASC' },
-          })
-        : [];
-    const optionsByItem = new Map<string, MenuItemPriceOption[]>();
-    for (const row of optionRows) {
-      const bucket = optionsByItem.get(row.itemId) ?? [];
-      bucket.push(row);
-      optionsByItem.set(row.itemId, bucket);
-    }
+    const { pricesByItem, optionsByItem } = await this.loadItemPricing(scope, itemIds);
     const serialized = rows.map((category) => {
       const variants =
         scope === 'category'
@@ -597,7 +713,14 @@ export class MenuService {
       if (opts?.hideUnavailable) {
         items = items.filter((item) => item.isAvailable);
       }
-      return this.serializeCategory(category, items, variants, pricesByItem, scope, optionsByItem);
+      return {
+        ...this.categoryFields(category, variants),
+        items: items.map((item) =>
+          scope === 'product'
+            ? this.serializeItemWithProductOptions(item, optionsByItem.get(item.id) ?? [])
+            : this.serializeItemWithVariants(item, variants, pricesByItem.get(item.id) ?? []),
+        ),
+      };
     });
     if (opts?.hideUnavailable) {
       return serialized.filter((category) => category.items.length > 0);
@@ -605,39 +728,56 @@ export class MenuService {
     return serialized;
   }
 
+  private async serializeFlatItems(location: Location, rows: MenuItem[]) {
+    if (!rows.length) return [];
+    const scope = this.priceVariantScope(location);
+    const [pricing, variants] = await Promise.all([
+      this.loadItemPricing(scope, rows.map((row) => row.id)),
+      scope === 'category'
+        ? this.categoryVariants.find({
+            where: { categoryId: In([...new Set(rows.map((row) => row.categoryId))]) },
+            order: { sortOrder: 'ASC' },
+          })
+        : [],
+    ]);
+    const byCategory = groupById(variants, (row) => row.categoryId);
+    return rows.map((item) => scope === 'product'
+      ? this.serializeItemWithProductOptions(item, pricing.optionsByItem.get(item.id) ?? [])
+      : this.serializeItemWithVariants(
+          item, byCategory.get(item.categoryId) ?? [], pricing.pricesByItem.get(item.id) ?? [],
+        ));
+  }
+
+  private async loadItemPricing(scope: 'category' | 'product', itemIds: string[]) {
+    const priceRows =
+      scope === 'category' && itemIds.length
+        ? await this.itemVariantPrices.find({ where: { itemId: In(itemIds) } })
+        : [];
+    const optionRows =
+      scope === 'product' && itemIds.length
+        ? await this.itemPriceOptions.find({
+            where: { itemId: In(itemIds) },
+            order: { sortOrder: 'ASC' },
+          })
+        : [];
+    return {
+      pricesByItem: groupById(priceRows, (row) => row.itemId),
+      optionsByItem: groupById(optionRows, (row) => row.itemId),
+    };
+  }
+
   private async loadCategorySnapshot(locationId: string, categoryId: string) {
-    const rows = await this.loadCategories(locationId);
-    const match = rows.find((row) => row.id === categoryId);
+    const [match] = await this.loadCategories(locationId, { categoryId });
     if (!match) throw this.notFound('Category not found');
     return match;
   }
 
-  private serializeCategory(
-    category: MenuCategory,
-    items: MenuItem[],
-    variants: MenuCategoryPriceVariant[],
-    pricesByItem: Map<string, MenuItemVariantPrice[]>,
-    scope: 'category' | 'product',
-    optionsByItem: Map<string, MenuItemPriceOption[]>,
-  ) {
-    const serializedVariants =
-      scope === 'category'
-        ? variants.map((row) => ({
-            id: row.id,
-            name: row.name,
-            sortOrder: row.sortOrder,
-          }))
-        : [];
+  private categoryFields(category: MenuCategory, variants: MenuCategoryPriceVariant[]) {
     return {
       id: category.id,
       name: category.name,
       sortOrder: category.sortOrder,
-      priceVariants: serializedVariants,
-      items: items.map((item) =>
-        scope === 'product'
-          ? this.serializeItemWithProductOptions(item, optionsByItem.get(item.id) ?? [])
-          : this.serializeItemWithVariants(item, variants, pricesByItem.get(item.id) ?? []),
-      ),
+      priceVariants: variants.map(({ id, name, sortOrder }) => ({ id, name, sortOrder })),
     };
   }
 
@@ -942,10 +1082,14 @@ export class MenuService {
   }
 
   private async getLocationForMember(user: User, locationId: string): Promise<Location> {
+    return (await this.locationMembership(user, locationId)).location;
+  }
+
+  private async locationMembership(user: User, locationId: string) {
     const location = await this.locations.findOne({ where: { id: locationId } });
     if (!location) throw this.notFound('Location not found');
-    await this.members.assertMember(user, location.businessId);
-    return location;
+    const member = await this.members.assertMember(user, location.businessId);
+    return { location, member };
   }
 
   private async assertManager(user: User, locationId: string): Promise<void> {
@@ -1006,8 +1150,8 @@ export class MenuService {
   private async assertMenuLive(locationId: string): Promise<void> {
     await this.subscriptions.assertProductLive(locationId, BillingProduct.QUICK_MENU, {
       expired:
-        'This catalogue is offline because the QuickCommerce plan expired. If you own this business, please renew.',
-      inactive: 'This page is not published yet. The business needs Quick Commerce active.',
+        'This catalogue is offline because the QuickPick plan expired. If you own this business, please renew.',
+      inactive: 'This page is not published yet. The business needs QuickPick active.',
     });
   }
 

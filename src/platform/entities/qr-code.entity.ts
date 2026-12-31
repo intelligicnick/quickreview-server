@@ -46,6 +46,10 @@ export class QrCode {
   @Column({ type: 'datetime', nullable: true })
   assignedAt: Date | null;
 
+  @Index()
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  restaurantTableId: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

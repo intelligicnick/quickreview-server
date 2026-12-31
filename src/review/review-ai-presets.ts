@@ -9,9 +9,9 @@ export type ReviewAiPreset = {
 const UNIVERSAL: ReviewAiPreset = {
   label: 'General (works for most businesses)',
   questions: [
-    'What did we do well for you?',
-    'What mattered most about your experience? (optional)',
-    'Who would you recommend us to? (optional)',
+    'How was your experience with us?',
+    'What mattered most about your experience?',
+    'What else should others know?',
   ],
   keywords: ['clear communication', 'quality work', 'friendly team', 'good value'],
 };
@@ -20,18 +20,18 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
   [BusinessCategory.RESTAURANT]: {
     label: 'Restaurant / café',
     questions: [
-      'What did you enjoy eating or drinking?',
-      'What stood out about the food or service? (optional)',
-      'Who should try this place? (optional)',
+      'What did you eat or drink, and how was it?',
+      'What stood out about the food or service?',
+      'What else should others know?',
     ],
     keywords: ['tasty food', 'fresh ingredients', 'quick service', 'warm ambience'],
   },
   [BusinessCategory.BAKERY]: {
     label: 'Bakery',
     questions: [
-      'What did you try and like?',
-      'What stood out — taste, freshness, or service? (optional)',
-      'Who would love this bakery? (optional)',
+      'What did you try, and how was it?',
+      'What stood out — taste, freshness, or service?',
+      'What else should others know?',
     ],
     keywords: ['fresh baked', 'great taste', 'clean shop', 'friendly staff'],
   },
@@ -39,8 +39,8 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
     label: 'Salon / beauty',
     questions: [
       'What service did you get and how was the result?',
-      'What stood out about the stylist or salon? (optional)',
-      'Who should book here? (optional)',
+      'What stood out about the stylist or salon?',
+      'What else should others know?',
     ],
     keywords: ['skilled stylist', 'hygienic', 'great results', 'relaxing visit'],
   },
@@ -48,8 +48,8 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
     label: 'Professional services',
     questions: [
       'What did we help you with or deliver?',
-      'What made working with us easy or effective? (optional)',
-      'Who should contact us for similar needs? (optional)',
+      'How was it working with us?',
+      'What else should others know?',
     ],
     keywords: ['clear communication', 'on-time delivery', 'expert advice', 'trustworthy team'],
   },
@@ -57,8 +57,8 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
     label: 'Electronics',
     questions: [
       'What did you buy or get repaired?',
-      'What stood out — product, price, or support? (optional)',
-      'Who should shop here? (optional)',
+      'What stood out — product, price, or support?',
+      'What else should others know?',
     ],
     keywords: ['genuine products', 'helpful staff', 'fair pricing', 'after-sales support'],
   },
@@ -66,8 +66,8 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
     label: 'Pharmacy',
     questions: [
       'What did you need help with today?',
-      'What stood out about the staff or service? (optional)',
-      'Who should use this pharmacy? (optional)',
+      'What stood out about the staff or service?',
+      'What else should others know?',
     ],
     keywords: ['helpful pharmacist', 'stock availability', 'quick billing', 'clean store'],
   },
@@ -75,8 +75,8 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
     label: 'Jewellery',
     questions: [
       'What did you see or purchase?',
-      'What stood out about the designs or service? (optional)',
-      'Who should visit for jewellery? (optional)',
+      'What stood out about the designs or service?',
+      'What else should others know?',
     ],
     keywords: ['beautiful designs', 'transparent pricing', 'trusted jeweller', 'polite staff'],
   },
@@ -84,8 +84,8 @@ const BY_CATEGORY: Partial<Record<BusinessCategory, ReviewAiPreset>> = {
     label: 'Grocery',
     questions: [
       'What did you shop for today?',
-      'What stood out — variety, freshness, or billing? (optional)',
-      'Who should shop here? (optional)',
+      'What stood out — variety, freshness, or billing?',
+      'What else should others know?',
     ],
     keywords: ['fresh produce', 'good variety', 'fair prices', 'quick checkout'],
   },

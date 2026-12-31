@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -11,13 +13,74 @@ import {
   IsString,
   IsUrl,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { BusinessCategory } from '../../catalog/business-category.enum';
 import { LocationMenuMode } from '../../locations/location-menu-mode.enum';
+
+export class MenuItemsQueryDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  page = 1;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 20;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  q?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  categoryId?: string;
+
+  @IsOptional()
+  @IsIn(['available', 'unavailable'])
+  availability?: 'available' | 'unavailable';
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  featured?: 'true' | 'false';
+
+  @IsOptional()
+  @IsIn(['veg', 'nonveg'])
+  type?: 'veg' | 'nonveg';
+}
+
+export class ReorderMenuDto {
+  @IsIn(['category', 'item'])
+  kind!: 'category' | 'item';
+
+  @IsUUID('4')
+  id!: string;
+
+  @IsInt()
+  @Min(1)
+  position!: number;
+}
+
+export class BulkMenuAvailabilityDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  ids!: string[];
+
+  @IsBoolean()
+  isAvailable!: boolean;
+}
 
 export class UpdateMenuSettingsDto {
   @IsOptional()
