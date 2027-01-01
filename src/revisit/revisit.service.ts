@@ -41,6 +41,8 @@ import {
 import {
   maskMobile,
   newRewardCode,
+  nextVisitAtIso,
+  nextVisitLabel,
   revisitPublicPath,
   revisitPublicUrl,
   startOfCalendarDay,
@@ -544,6 +546,16 @@ export class RevisitService {
       entitledRewards,
       upcomingRewards,
       alreadyCheckedInToday: outcome === 'already_checked_in',
+      nextVisitAt: nextVisitAtIso(
+        c.lastVisitAt,
+        settings.visitFrequency,
+        settings.visitFrequencyHours,
+      ),
+      nextVisitLabel: nextVisitLabel(
+        c.lastVisitAt,
+        settings.visitFrequency,
+        settings.visitFrequencyHours,
+      ),
     };
   }
 

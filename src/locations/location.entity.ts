@@ -40,6 +40,13 @@ export class Location {
   @Column({ type: 'varchar', length: 32, nullable: true })
   phone: string | null;
 
+  /** Daily opening time (HH:MM, IST). Null = hours hidden, treated as always open. */
+  @Column({ type: 'varchar', length: 5, nullable: true })
+  opensAt: string | null;
+
+  @Column({ type: 'varchar', length: 5, nullable: true })
+  closesAt: string | null;
+
   @Column({ type: 'varchar', length: 254, nullable: true })
   email: string | null;
 

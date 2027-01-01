@@ -390,4 +390,101 @@ describe('QuickMenu (Phase 8)', () => {
       })
       .expect(400);
   });
+
+  it('exposes guest hours, rejects orders while closed, and stores fulfillment fields', async () => {
+    const { token, locationId } = await verifiedOwnerWithLocation();
+    await activateTrialPlan(app, mail, token, locationId, 'quickmenu_trial');
+
+    const hub = await request(app.getHttpServer())
+      .get(`/api/locations/${locationId}/quickmenu`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const slug = hub.body.data.slug as string;
+
+    await request(app.getHttpServer())
+      .patch(`/api/locations/${locationId}/quickmenu`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ menuCartEnabled: true })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/locations/${locationId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ opensAt: '11:00', closesAt: '23:00' })
+      .expect(200);
+
+    const withHours = await request(app.getHttpServer()).get(`/api/public/menu/${slug}`).expect(200);
+    expect(withHours.body.data.hours.configured).toBe(true);
+    expect(withHours.body.data.hours.opensAt).toBe('11:00');
+
+    const category = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickmenu/categories`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Mains' })
+      .expect(201);
+    const variants = category.body.data.priceVariants as { id: string }[];
+    const item = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickmenu/categories/${category.body.data.id}/items`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Thali',
+        priceInr: 250,
+        isNonVeg: false,
+        variantPrices: variants.map((v) => ({ variantId: v.id, priceInr: 250 })),
+      })
+      .expect(201);
+
+    const nowIst = new Date(Date.now() + 330 * 60_000);
+    const cur = nowIst.getUTCHours() * 60 + nowIst.getUTCMinutes();
+    const start = (cur + 180) % (24 * 60);
+    const end = (start + 60) % (24 * 60);
+    const fmt = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    await request(app.getHttpServer())
+      .patch(`/api/locations/${locationId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ opensAt: fmt(start), closesAt: fmt(end) })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/api/public/menu/${slug}/orders`)
+      .send({
+        lines: [{ itemId: item.body.data.id, name: 'Thali', priceInr: 250, qty: 1 }],
+        guestMobile: '9999888877',
+        idempotencyKey: 'closed-shop',
+      })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch(`/api/locations/${locationId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ opensAt: null, closesAt: null })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/api/public/menu/${slug}/orders`)
+      .send({
+        lines: [{ itemId: item.body.data.id, name: 'Thali', priceInr: 250, qty: 1 }],
+        guestMobile: '9999888877',
+        fulfillmentType: 'delivery',
+        deliveryAddress: '12 MG Road',
+        idempotencyKey: 'delivery-thali',
+      })
+      .expect(400);
+
+    const placed = await request(app.getHttpServer())
+      .post(`/api/public/menu/${slug}/orders`)
+      .send({
+        lines: [{ itemId: item.body.data.id, name: 'Thali', priceInr: 250, qty: 1 }],
+        guestMobile: '9999888877',
+        guestName: 'Asha',
+        fulfillmentType: 'takeaway',
+        tableLabel: '3',
+        idempotencyKey: 'takeaway-thali',
+      })
+      .expect(201);
+
+    expect(placed.body.data.fulfillmentType).toBe('takeaway');
+    expect(placed.body.data.guestName).toBe('Asha');
+    expect(placed.body.data.orderNumber).toBe(1);
+  });
 });

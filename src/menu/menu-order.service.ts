@@ -37,6 +37,10 @@ function serializeOrder(order: MenuOrder) {
     tableSessionId: order.tableSessionId,
     orderSource: order.orderSource,
     approvalStatus: order.approvalStatus,
+    fulfillmentType: order.fulfillmentType,
+    tableLabel: order.tableLabel,
+    deliveryAddress: order.deliveryAddress,
+    orderNumber: order.orderNumber,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
   };

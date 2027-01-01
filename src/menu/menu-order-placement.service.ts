@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { ERROR_CODES } from '../common/constants';
 import { RestaurantTableSession, RestaurantTableSessionStatus } from '../restaurant-suite/entities/restaurant-table-session.entity';
 import { Location } from '../locations/location.entity';
+import { locationHoursStatus } from '../locations/location-hours.util';
 import { LocationStatus } from '../locations/location-status.enum';
 import { CreatePublicMenuOrderDto } from './dto/menu-order.dto';
 import { MenuPricingService } from './menu-pricing.service';
@@ -49,6 +50,10 @@ function serializeOrder(order: MenuOrder) {
     tableSessionId: order.tableSessionId,
     orderSource: order.orderSource,
     approvalStatus: order.approvalStatus,
+    fulfillmentType: order.fulfillmentType,
+    tableLabel: order.tableLabel,
+    deliveryAddress: order.deliveryAddress,
+    orderNumber: order.orderNumber,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
   };
@@ -80,13 +85,21 @@ export class MenuOrderPlacementService {
         message: 'Ordering is not enabled for this menu',
       });
     }
-    return this.place(location.id, dto, extras);
+    const hours = locationHoursStatus(location.opensAt, location.closesAt);
+    if (hours.configured && !hours.openNow) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'This shop is closed right now. You can browse the menu and order when they open.',
+      });
+    }
+    return this.place(location.id, dto, extras, location);
   }
 
   async place(
     locationId: string,
     dto: CreatePublicMenuOrderDto,
     extras: MenuOrderPlacementExtras = {},
+    locationForHours?: Location | null,
   ) {
     const idem = dto.idempotencyKey?.trim();
     const guestHash = extras.guestSessionKey
@@ -103,6 +116,9 @@ export class MenuOrderPlacementService {
           existing.guestMobile !== (dto.guestMobile?.trim() || null) ||
           existing.guestName !== (dto.guestName?.trim() || null) ||
           existing.note !== (dto.note?.trim() || null) ||
+          existing.fulfillmentType !== (dto.fulfillmentType ?? null) ||
+          existing.tableLabel !== (dto.tableLabel?.trim() || null) ||
+          existing.deliveryAddress !== (dto.deliveryAddress?.trim() || null) ||
           existing.lines.length !== dto.lines.length ||
           existing.lines.some((line, i) => {
             const input = dto.lines[i];
@@ -119,6 +135,26 @@ export class MenuOrderPlacementService {
     if (idem) {
       const existing = await this.orders.findOne({ where: { idempotencyKey: idem } });
       if (existing) return replay(existing);
+    }
+
+    const location =
+      locationForHours ??
+      (await this.locations.findOne({ where: { id: locationId } }));
+    if (location) {
+      const hours = locationHoursStatus(location.opensAt, location.closesAt);
+      if (hours.configured && !hours.openNow && !extras.createdByMemberId) {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'This shop is closed right now. You can browse the menu and order when they open.',
+        });
+      }
+    }
+
+    if (dto.fulfillmentType === 'delivery' && !extras.createdByMemberId) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Delivery is not available yet. Choose dine in or takeaway.',
+      });
     }
 
     const { lines, totalInr } = await this.pricing.validateAndPriceLines(locationId, dto.lines);
@@ -138,6 +174,9 @@ export class MenuOrderPlacementService {
       guestSessionKeyHash: guestHash,
       approvalStatus: extras.approvalStatus ?? MenuOrderApprovalStatus.NONE,
       idempotencyKey: idem || null,
+      fulfillmentType: dto.fulfillmentType ?? null,
+      tableLabel: dto.tableLabel?.trim() || null,
+      deliveryAddress: dto.deliveryAddress?.trim() || null,
     });
 
     try {
@@ -152,9 +191,11 @@ export class MenuOrderPlacementService {
               : {}),
           });
           if (!session) throw new ConflictException('This table session has closed.');
+          order.orderNumber = await manager.count(MenuOrder, { where: { locationId } }) + 1;
           await manager.save(order);
         });
       } else {
+        order.orderNumber = await this.orders.count({ where: { locationId } }) + 1;
         await this.orders.save(order);
       }
     } catch (err) {

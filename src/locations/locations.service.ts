@@ -72,6 +72,8 @@ export class LocationsService {
       );
     }
     if (dto.status !== undefined) location.status = dto.status;
+    if (dto.opensAt !== undefined) location.opensAt = dto.opensAt?.trim() || null;
+    if (dto.closesAt !== undefined) location.closesAt = dto.closesAt?.trim() || null;
     return this.locations.save(location);
   }
 }

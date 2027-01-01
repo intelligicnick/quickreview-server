@@ -78,4 +78,14 @@ export class UpdateLocationDto {
   @IsOptional()
   @IsEnum(LocationStatus)
   status?: LocationStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  opensAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  closesAt?: string | null;
 }

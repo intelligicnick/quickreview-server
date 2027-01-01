@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { ERROR_CODES } from '../common/constants';
 import { Location } from '../locations/location.entity';
+import { locationHoursStatus } from '../locations/location-hours.util';
 import { LocationStatus } from '../locations/location-status.enum';
 import { MANAGER_ROLES } from '../members/member-role.enum';
 import { MembersService } from '../members/members.service';
@@ -132,6 +133,7 @@ export class MenuService {
       locationName: location.name,
       address: location.address,
       phone: location.phone,
+      hours: locationHoursStatus(location.opensAt, location.closesAt),
       slug,
       menuMode: location.menuMode,
       businessCategory: location.businessCategory,
@@ -623,6 +625,7 @@ export class MenuService {
       revisitCustomerNameMode: revisitMeta.customerNameMode,
       address: location.address,
       phone: location.phone,
+      hours: locationHoursStatus(location.opensAt, location.closesAt),
       menuMode: location.menuMode,
       businessCategory: location.businessCategory,
       catalogType: location.catalogType,

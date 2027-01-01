@@ -118,6 +118,18 @@ export class MenuOrder {
   @Column({ type: 'varchar', length: 64, nullable: true })
   idempotencyKey: string | null;
 
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  fulfillmentType: string | null;
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  tableLabel: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  deliveryAddress: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  orderNumber: number | null;
+
   @CreateDateColumn({ type: 'datetime', precision: 6 })
   createdAt: Date;
 

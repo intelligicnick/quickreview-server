@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -13,6 +14,9 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { MenuOrderStatus } from '../menu-order.entity';
+
+export const MENU_FULFILLMENT_TYPES = ['dine_in', 'takeaway', 'delivery'] as const;
+export type MenuFulfillmentType = (typeof MENU_FULFILLMENT_TYPES)[number];
 
 export class MenuOrderLineDto {
   @IsUUID('4')
@@ -96,6 +100,20 @@ export class CreatePublicMenuOrderDto {
   @IsString()
   @MaxLength(64)
   idempotencyKey?: string;
+
+  @IsOptional()
+  @IsIn([...MENU_FULFILLMENT_TYPES])
+  fulfillmentType?: MenuFulfillmentType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  tableLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  deliveryAddress?: string;
 }
 
 export class UpdateMenuOrderStatusDto {

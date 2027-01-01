@@ -54,7 +54,11 @@ export class RestaurantGuestOrderService {
       approvalStatus = MenuOrderApprovalStatus.PENDING;
     }
 
-    const order = await this.placement.placeBySlug(slug, dto, {
+    const order = await this.placement.placeBySlug(slug, {
+      ...dto,
+      fulfillmentType: 'dine_in',
+      tableLabel: dto.tableLabel?.trim() || table.label,
+    }, {
       restaurantTableId: table.id,
       tableSessionId: session.id,
       orderSource: MenuOrderSource.GUEST_QR,
