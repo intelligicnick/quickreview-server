@@ -33,6 +33,12 @@ export enum MenuOrderApprovalStatus {
   REJECTED = 'rejected',
 }
 
+export type MenuOrderLineExtraRecord = {
+  id: string;
+  name: string;
+  priceInr: number;
+};
+
 export type MenuOrderLineRecord = {
   itemId: string;
   variantId: string | null;
@@ -44,6 +50,7 @@ export type MenuOrderLineRecord = {
   comboDetail?: string | null;
   prepInstructions?: string | null;
   kitchenSection?: string | null;
+  extras?: MenuOrderLineExtraRecord[];
 };
 
 @Entity('menu_orders')
@@ -65,6 +72,9 @@ export class MenuOrder {
 
   @Column({ type: 'varchar', length: 32, nullable: true })
   guestMobile: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  guestName: string | null;
 
   @Column({ type: 'text', nullable: true })
   note: string | null;

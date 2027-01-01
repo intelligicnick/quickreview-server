@@ -135,11 +135,76 @@ describe('Polish — QR claim & AI drafts', () => {
       .expect(400);
     expect(second.body.error.message).toMatch(/printed standee/i);
 
+    await request(app.getHttpServer())
+      .post(`/api/admin/qr-codes/${rowB.id}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ locationId, kind: 'menu', replacePrinted: true })
+      .expect(201);
+
+    const replaced = await request(app.getHttpServer())
+      .get('/api/admin/qr-codes')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const replacedRows = replaced.body.data as { id: string; locationId: string | null }[];
+    expect(replacedRows.find((row) => row.id === rowA.id)?.locationId).toBeNull();
+    expect(replacedRows.find((row) => row.id === rowB.id)?.locationId).toBe(locationId);
+
     const locked = await request(app.getHttpServer())
-      .post(`/api/admin/qr-codes/${rowA.id}/unassign`)
+      .post(`/api/admin/qr-codes/${rowB.id}/unassign`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(400);
     expect(locked.body.error.message).toMatch(/cannot be unassigned/i);
+  });
+
+  it('replaces a merchant standee when the current QR is not printed', async () => {
+    const adminToken = await superAdminToken();
+    const { locationId } = await ownerWithLocation();
+
+    const batch = await request(app.getHttpServer())
+      .post('/api/admin/qr-codes/batches')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ size: 3 })
+      .expect(201);
+    const [codeA, codeB, codeC] = batch.body.data.codes as string[];
+    const rowA = await qrRowByCode(adminToken, codeA);
+    const rowB = await qrRowByCode(adminToken, codeB);
+    const rowC = await qrRowByCode(adminToken, codeC);
+
+    await markPrinted(adminToken, rowA.id);
+    await request(app.getHttpServer())
+      .post(`/api/admin/qr-codes/${rowA.id}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ locationId, kind: 'review' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/api/admin/qr-codes/${rowA.id}/printed`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isPrinted: false })
+      .expect(200);
+
+    await markPrinted(adminToken, rowB.id);
+    await request(app.getHttpServer())
+      .post(`/api/admin/qr-codes/${rowB.id}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ locationId, kind: 'review' })
+      .expect(201);
+
+    const list = await request(app.getHttpServer())
+      .get('/api/admin/qr-codes')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const rows = list.body.data as { id: string; locationId: string | null }[];
+    expect(rows.find((row) => row.id === rowA.id)?.locationId).toBeNull();
+    expect(rows.find((row) => row.id === rowB.id)?.locationId).toBe(locationId);
+
+    await markPrinted(adminToken, rowC.id);
+    const blocked = await request(app.getHttpServer())
+      .post(`/api/admin/qr-codes/${rowC.id}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ locationId, kind: 'menu' })
+      .expect(400);
+    expect(blocked.body.error.message).toMatch(/printed standee/i);
   });
 
   it('issues a merchant digital QR when QuickReview trial activates', async () => {

@@ -5,6 +5,7 @@ import { MembersModule } from '../members/members.module';
 import { PlatformModule } from '../platform/platform.module';
 import { MenuCategoryPriceVariant } from './menu-category-price-variant.entity';
 import { MenuCategory } from './menu-category.entity';
+import { MenuItemExtra } from './menu-item-extra.entity';
 import { MenuItemPriceOption } from './menu-item-price-option.entity';
 import { MenuItemVariantPrice } from './menu-item-variant-price.entity';
 import { MenuItem } from './menu-item.entity';
@@ -34,6 +35,7 @@ import { RestaurantSuiteModule } from '../restaurant-suite/restaurant-suite.modu
       MenuItem,
       MenuItemVariantPrice,
       MenuItemPriceOption,
+      MenuItemExtra,
       Location,
       LocationRevisitSettings,
       MenuOrder,

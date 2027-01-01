@@ -13,6 +13,7 @@ import {
 import { newId } from '../common/utils/crypto';
 import { Location } from '../locations/location.entity';
 import { MenuCategory } from './menu-category.entity';
+import { MenuItemExtra } from './menu-item-extra.entity';
 import { MenuItemPriceOption } from './menu-item-price-option.entity';
 import { MenuItemVariantPrice } from './menu-item-variant-price.entity';
 
@@ -73,6 +74,9 @@ export class MenuItem {
 
   @OneToMany(() => MenuItemPriceOption, (row) => row.item)
   priceOptions: MenuItemPriceOption[];
+
+  @OneToMany(() => MenuItemExtra, (row) => row.item)
+  extras: MenuItemExtra[];
 
   @CreateDateColumn()
   createdAt: Date;

@@ -669,6 +669,7 @@ export class AdminPlatformService {
             code: qr.code,
             isMenuQr: qr.isMenuQr,
             isPrinted: qr.isPrinted,
+            batchId: qr.batchId,
           })),
         ]),
       ),
@@ -880,13 +881,15 @@ export class AdminPlatformService {
   async assignQrCode(
     actor: User,
     codeId: string,
-    body: { locationId: string; kind: 'review' | 'menu' },
+    body: { locationId: string; kind: 'review' | 'menu'; replacePrinted?: boolean },
   ) {
     const qr = await this.qrCodes.findOne({ where: { id: codeId } });
     if (!qr) throw this.notFound('QR code not found');
     const location = await this.locations.findOne({ where: { id: body.locationId } });
     if (!location) throw this.notFound('Location not found');
-    await this.qrCodesService.assignQrToLocation(qr, location, body.kind);
+    await this.qrCodesService.assignQrToLocation(qr, location, body.kind, {
+      replacePrinted: body.replacePrinted === true,
+    });
     await this.log(actor.id, 'QR_ASSIGNED', `${qr.code} → ${location.name} (${body.kind})`);
     const saved = await this.qrCodes.findOne({ where: { id: qr.id } });
     return { id: qr.id, code: qr.code, targetUrl: saved?.targetUrl ?? qr.targetUrl };

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 
 const MAX_EDGE = 960;
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_FORMAT = new Set(['jpeg', 'png', 'webp']);
 
 export const MENU_PHOTO_SLOTS = 2;
 export const CATALOG_BANNER_MARKER = 'local:banner';
@@ -43,7 +43,8 @@ export async function encodeMenuWebp(
   mimeType: string,
   size: { width: number; height: number },
 ): Promise<Buffer> {
-  if (!ALLOWED_MIME.has(mimeType)) {
+  const format = (await sharp(buffer).metadata()).format;
+  if (!format || !ALLOWED_FORMAT.has(format)) {
     throw new Error('Unsupported image type');
   }
   let quality = HIGH_QUALITY;

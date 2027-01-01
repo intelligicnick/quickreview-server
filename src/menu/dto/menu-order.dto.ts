@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEnum,
@@ -51,6 +52,12 @@ export class MenuOrderLineDto {
   @IsString()
   @MaxLength(500)
   prepInstructions?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  extraIds?: string[];
 }
 
 export class CreatePublicMenuOrderDto {
@@ -69,6 +76,11 @@ export class CreatePublicMenuOrderDto {
   @IsString()
   @MaxLength(32)
   guestMobile?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  guestName?: string;
 
   @IsOptional()
   @IsString()

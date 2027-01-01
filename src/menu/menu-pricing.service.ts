@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ERROR_CODES } from '../common/constants';
 import { MenuOrderLineDto } from './dto/menu-order.dto';
-import { MenuOrderLineRecord } from './menu-order.entity';
+import { MenuOrderLineExtraRecord, MenuOrderLineRecord } from './menu-order.entity';
 import { MenuCombo } from './menu-combo.entity';
 import { comboPriceFromSubtotal } from './menu-combo.util';
 import { MenuService } from './menu.service';
@@ -87,7 +87,9 @@ export class MenuPricingService {
           message: `${item.name} is not available`,
         });
       }
-      const unit = this.unitPrice(item, line.variantId ?? null);
+      let unit = this.unitPrice(item, line.variantId ?? null);
+      const extras = this.resolveLineExtras(item, line.extraIds ?? []);
+      unit += extras.reduce((sum, row) => sum + row.priceInr, 0);
       if (unit <= 0) {
         throw new BadRequestException({
           code: ERROR_CODES.VALIDATION_ERROR,
@@ -105,6 +107,7 @@ export class MenuPricingService {
         comboId: null,
         comboDetail: null,
         prepInstructions: line.prepInstructions?.trim() || null,
+        extras: extras.length ? extras : undefined,
       });
     }
 
@@ -116,6 +119,34 @@ export class MenuPricingService {
     }
 
     return { lines: priced, totalInr };
+  }
+
+  private resolveLineExtras(
+    item: { extras?: { id: string; name: string; priceInr: number }[] },
+    extraIds: string[],
+  ): MenuOrderLineExtraRecord[] {
+    if (!extraIds.length) return [];
+    const byId = new Map((item.extras ?? []).map((row) => [row.id, row]));
+    const seen = new Set<string>();
+    const snapshots: MenuOrderLineExtraRecord[] = [];
+    for (const id of extraIds) {
+      if (seen.has(id)) {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Duplicate customize option on a line',
+        });
+      }
+      seen.add(id);
+      const match = byId.get(id);
+      if (!match) {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Invalid customize option',
+        });
+      }
+      snapshots.push({ id: match.id, name: match.name, priceInr: match.priceInr });
+    }
+    return snapshots;
   }
 
   private unitPrice(

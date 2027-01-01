@@ -11,6 +11,7 @@ import { AdminEvent } from '../admin/admin-event.entity';
 import { MenuCategoryPriceVariant } from '../menu/menu-category-price-variant.entity';
 import { MenuCategory } from '../menu/menu-category.entity';
 import { MenuItemVariantPrice } from '../menu/menu-item-variant-price.entity';
+import { MenuItemExtra } from '../menu/menu-item-extra.entity';
 import { MenuItemPriceOption } from '../menu/menu-item-price-option.entity';
 import { MenuItem } from '../menu/menu-item.entity';
 import { ConnectLead } from '../connect/connect-lead.entity';
@@ -65,6 +66,7 @@ export const ENTITIES = [
   MenuCategory,
   MenuCategoryPriceVariant,
   MenuItemPriceOption,
+  MenuItemExtra,
   MenuItem,
   MenuItemVariantPrice,
   MenuOrder,

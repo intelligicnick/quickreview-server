@@ -137,7 +137,7 @@ export class QrCodesService {
     qr: QrCode,
     location: Location,
     kind: QrAssignKind,
-    opts?: { digital?: boolean },
+    opts?: { digital?: boolean; replacePrinted?: boolean },
   ): Promise<QrCode> {
     if (qr.locationId && qr.locationId !== location.id) {
       throw new BadRequestException({
@@ -147,10 +147,15 @@ export class QrCodesService {
     }
     if (!opts?.digital) {
       this.assertAssignableStock(qr, location.id);
-      await this.assertLocationCanReceivePrintedStandee(
-        location.id,
-        qr.locationId === location.id ? qr.id : undefined,
-      );
+      if (opts?.replacePrinted) {
+        await this.releasePhysicalStandeeQrs(location.id, qr.id);
+      } else {
+        await this.assertLocationCanReceivePrintedStandee(
+          location.id,
+          qr.locationId === location.id ? qr.id : undefined,
+        );
+        await this.releaseUnprintedPhysicalQrs(location.id, qr.id);
+      }
     }
 
     if (!location.reviewCode) {
@@ -247,6 +252,26 @@ export class QrCodesService {
         code: ERROR_CODES.VALIDATION_ERROR,
         message: 'This QR code is already linked to another location',
       });
+    }
+  }
+
+  /** Swap out assigned stock that was never printed so a merchant can get a different code. */
+  private async releaseUnprintedPhysicalQrs(locationId: string, keepQrId: string): Promise<void> {
+    await this.releasePhysicalStandeeQrs(locationId, keepQrId, { printed: false });
+  }
+
+  private async releasePhysicalStandeeQrs(
+    locationId: string,
+    keepQrId: string,
+    opts?: { printed?: boolean },
+  ): Promise<void> {
+    const rows = await this.qrCodes.find({ where: { locationId } });
+    for (const row of rows) {
+      if (row.id === keepQrId) continue;
+      if (opts?.printed === false && row.isPrinted) continue;
+      if (row.batchId === MERCHANT_DIGITAL_BATCH_ID) continue;
+      if (row.restaurantTableId) continue;
+      await this.resetToClaimable(row);
     }
   }
 

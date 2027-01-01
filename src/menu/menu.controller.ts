@@ -31,7 +31,7 @@ import type { UploadedImageFile } from '../scan/uploaded-file.type';
 import { MENU_UPLOAD_MAX_BYTES } from './menu-photo.storage';
 import { MenuService } from './menu.service';
 import { MenuOrderService } from './menu-order.service';
-import { UpdateMenuOrderStatusDto } from './dto/menu-order.dto';
+import { CreatePublicMenuOrderDto, UpdateMenuOrderStatusDto } from './dto/menu-order.dto';
 import { MenuComboService } from './menu-combo.service';
 import { CreateMenuComboDto, UpdateMenuComboDto } from './dto/menu-combo.dto';
 
@@ -214,6 +214,15 @@ export class MenuController {
     @Param('slot', ParseIntPipe) slot: number,
   ) {
     return this.menu.deleteItemPhoto(user, locationId, itemId, slot);
+  }
+
+  @Post(':locationId/quickmenu/orders')
+  createOrder(
+    @CurrentUser() user: User,
+    @Param('locationId', new ParseUUIDPipe({ version: '4' })) locationId: string,
+    @Body() dto: CreatePublicMenuOrderDto,
+  ) {
+    return this.menuOrders.createMerchantOrder(user, locationId, dto);
   }
 
   @Get(':locationId/quickmenu/orders')

@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { ERROR_CODES } from '../common/constants';
 import { Location } from '../locations/location.entity';
+import { LocationStatus } from '../locations/location-status.enum';
 import { MANAGER_ROLES } from '../members/member-role.enum';
 import { MembersService } from '../members/members.service';
 import { BillingProduct } from '../platform/enums/billing-product.enum';
@@ -39,6 +40,7 @@ import {
   ReorderMenuDto,
   UpdateMenuCategoryDto,
   MenuCategoryPriceVariantDto,
+  MenuItemExtraDto,
   MenuItemPriceOptionDto,
   MenuItemVariantPriceDto,
   UpdateMenuItemDto,
@@ -48,6 +50,7 @@ import { MenuCategoryPriceVariant } from './menu-category-price-variant.entity';
 import { MenuCategory } from './menu-category.entity';
 import { MenuCombo, type MenuComboLineRef } from './menu-combo.entity';
 import { MenuOrder, MenuOrderStatus } from './menu-order.entity';
+import { MenuItemExtra } from './menu-item-extra.entity';
 import { MenuItemPriceOption } from './menu-item-price-option.entity';
 import { MenuItemVariantPrice } from './menu-item-variant-price.entity';
 import { MenuItem } from './menu-item.entity';
@@ -103,6 +106,8 @@ export class MenuService {
     private readonly itemVariantPrices: Repository<MenuItemVariantPrice>,
     @InjectRepository(MenuItemPriceOption)
     private readonly itemPriceOptions: Repository<MenuItemPriceOption>,
+    @InjectRepository(MenuItemExtra)
+    private readonly itemExtras: Repository<MenuItemExtra>,
     @InjectRepository(Location) private readonly locations: Repository<Location>,
     @InjectRepository(LocationRevisitSettings)
     private readonly revisitSettings: Repository<LocationRevisitSettings>,
@@ -491,11 +496,18 @@ export class MenuService {
     const variants = await this.listCategoryVariants(category.id);
     if (scope === 'product') {
       await this.syncItemPriceOptions(item, dto.itemPriceOptions, dto.priceInr);
-      const options = await this.listItemPriceOptions(item.id);
-      return this.serializeItemWithProductOptions(item, options);
+    } else {
+      await this.applyItemVariantPrices(item, variants, dto.priceInr, dto.variantPrices);
     }
-    await this.applyItemVariantPrices(item, variants, dto.priceInr, dto.variantPrices);
-    return this.serializeItemWithVariants(item, variants);
+    if (dto.itemExtras !== undefined) {
+      await this.syncItemExtras(item, dto.itemExtras);
+    }
+    const extras = await this.listItemExtras(item.id);
+    if (scope === 'product') {
+      const options = await this.listItemPriceOptions(item.id);
+      return this.serializeItemWithProductOptions(item, options, extras);
+    }
+    return this.serializeItemWithVariants(item, variants, undefined, extras);
   }
 
   async updateItem(user: User, locationId: string, itemId: string, dto: UpdateMenuItemDto) {
@@ -526,19 +538,27 @@ export class MenuService {
           dto.priceInr !== undefined ? dto.priceInr : item.priceInr,
         );
       }
+    } else {
+      const variants = await this.listCategoryVariants(item.categoryId);
+      if (dto.variantPrices !== undefined || dto.priceInr !== undefined) {
+        await this.applyItemVariantPrices(
+          item,
+          variants,
+          dto.priceInr !== undefined ? dto.priceInr : item.priceInr,
+          dto.variantPrices,
+        );
+      }
+    }
+    if (dto.itemExtras !== undefined) {
+      await this.syncItemExtras(item, dto.itemExtras);
+    }
+    const extras = await this.listItemExtras(item.id);
+    if (scope === 'product') {
       const options = await this.listItemPriceOptions(item.id);
-      return this.serializeItemWithProductOptions(item, options);
+      return this.serializeItemWithProductOptions(item, options, extras);
     }
     const variants = await this.listCategoryVariants(item.categoryId);
-    if (dto.variantPrices !== undefined || dto.priceInr !== undefined) {
-      await this.applyItemVariantPrices(
-        item,
-        variants,
-        dto.priceInr !== undefined ? dto.priceInr : item.priceInr,
-        dto.variantPrices,
-      );
-    }
-    return this.serializeItemWithVariants(item, variants);
+    return this.serializeItemWithVariants(item, variants, undefined, extras);
   }
 
   async deleteItem(user: User, locationId: string, itemId: string) {
@@ -557,7 +577,7 @@ export class MenuService {
   async getPublicHub(slug: string) {
     const normalized = slug.trim().toLowerCase();
     const location = await this.locations.findOne({ where: { slug: normalized } });
-    if (!location) throw this.notFound('Link not found');
+    if (!location || location.status !== LocationStatus.ACTIVE) throw this.notFound('Link not found');
 
     const menuUnlocked = await this.subscriptions.hasActiveProduct(
       location.id,
@@ -586,7 +606,7 @@ export class MenuService {
   async getPublicMenu(slug: string) {
     const normalized = slug.trim().toLowerCase();
     const location = await this.locations.findOne({ where: { slug: normalized } });
-    if (!location) throw this.notFound('Menu not found');
+    if (!location || location.status !== LocationStatus.ACTIVE) throw this.notFound('Menu not found');
     await this.assertMenuLive(location.id);
 
     const allCategories = await this.loadCategories(location.id);
@@ -684,6 +704,7 @@ export class MenuService {
         displayPriceInr?: number | null;
         variantPrices?: { variantId: string; priceInr: number }[];
         priceVariants?: { id: string; name: string }[];
+        extras?: { id: string; name: string; priceInr: number }[];
       }
     >();
     for (const category of categories) {
@@ -703,7 +724,7 @@ export class MenuService {
       relations: { items: true, priceVariants: scope === 'category' ? true : false },
     });
     const itemIds = rows.flatMap((category) => (category.items ?? []).map((item) => item.id));
-    const { pricesByItem, optionsByItem } = await this.loadItemPricing(scope, itemIds);
+    const { pricesByItem, optionsByItem, extrasByItem } = await this.loadItemPricing(scope, itemIds);
     const serialized = rows.map((category) => {
       const variants =
         scope === 'category'
@@ -715,11 +736,12 @@ export class MenuService {
       }
       return {
         ...this.categoryFields(category, variants),
-        items: items.map((item) =>
-          scope === 'product'
-            ? this.serializeItemWithProductOptions(item, optionsByItem.get(item.id) ?? [])
-            : this.serializeItemWithVariants(item, variants, pricesByItem.get(item.id) ?? []),
-        ),
+        items: items.map((item) => {
+          const extras = extrasByItem.get(item.id) ?? [];
+          return scope === 'product'
+            ? this.serializeItemWithProductOptions(item, optionsByItem.get(item.id) ?? [], extras)
+            : this.serializeItemWithVariants(item, variants, pricesByItem.get(item.id) ?? [], extras);
+        }),
       };
     });
     if (opts?.hideUnavailable) {
@@ -741,11 +763,17 @@ export class MenuService {
         : [],
     ]);
     const byCategory = groupById(variants, (row) => row.categoryId);
-    return rows.map((item) => scope === 'product'
-      ? this.serializeItemWithProductOptions(item, pricing.optionsByItem.get(item.id) ?? [])
-      : this.serializeItemWithVariants(
-          item, byCategory.get(item.categoryId) ?? [], pricing.pricesByItem.get(item.id) ?? [],
-        ));
+    return rows.map((item) => {
+      const extras = pricing.extrasByItem.get(item.id) ?? [];
+      return scope === 'product'
+        ? this.serializeItemWithProductOptions(item, pricing.optionsByItem.get(item.id) ?? [], extras)
+        : this.serializeItemWithVariants(
+            item,
+            byCategory.get(item.categoryId) ?? [],
+            pricing.pricesByItem.get(item.id) ?? [],
+            extras,
+          );
+    });
   }
 
   private async loadItemPricing(scope: 'category' | 'product', itemIds: string[]) {
@@ -760,9 +788,16 @@ export class MenuService {
             order: { sortOrder: 'ASC' },
           })
         : [];
+    const extraRows = itemIds.length
+      ? await this.itemExtras.find({
+          where: { itemId: In(itemIds) },
+          order: { sortOrder: 'ASC' },
+        })
+      : [];
     return {
       pricesByItem: groupById(priceRows, (row) => row.itemId),
       optionsByItem: groupById(optionRows, (row) => row.itemId),
+      extrasByItem: groupById(extraRows, (row) => row.itemId),
     };
   }
 
@@ -781,10 +816,15 @@ export class MenuService {
     };
   }
 
+  private serializeItemExtras(rows: MenuItemExtra[]) {
+    return rows.map((row) => ({ id: row.id, name: row.name, priceInr: row.priceInr }));
+  }
+
   private serializeItemWithVariants(
     item: MenuItem,
     variants: MenuCategoryPriceVariant[],
     stored?: MenuItemVariantPrice[],
+    extras: MenuItemExtra[] = [],
   ) {
     const variantPrices = (stored ?? []).map((row) => ({
       variantId: row.variantId,
@@ -811,10 +851,15 @@ export class MenuService {
       imageUrls: images,
       sortOrder: item.sortOrder,
       ...pricing,
+      extras: this.serializeItemExtras(extras),
     };
   }
 
-  private serializeItemWithProductOptions(item: MenuItem, options: MenuItemPriceOption[]) {
+  private serializeItemWithProductOptions(
+    item: MenuItem,
+    options: MenuItemPriceOption[],
+    extras: MenuItemExtra[] = [],
+  ) {
     const serializedVariants = options.map((row) => ({
       id: row.id,
       name: row.name,
@@ -841,19 +886,21 @@ export class MenuService {
       sortOrder: item.sortOrder,
       priceVariants: serializedVariants,
       ...pricing,
+      extras: this.serializeItemExtras(extras),
     };
   }
 
   private async serializeItemResponse(item: MenuItem, locationId: string) {
     const location = await this.locations.findOne({ where: { id: locationId } });
     const scope = location ? this.priceVariantScope(location) : 'category';
+    const extras = await this.listItemExtras(item.id);
     if (scope === 'product') {
       const options = await this.listItemPriceOptions(item.id);
-      return this.serializeItemWithProductOptions(item, options);
+      return this.serializeItemWithProductOptions(item, options, extras);
     }
     const variants = await this.listCategoryVariants(item.categoryId);
     const prices = await this.itemVariantPrices.find({ where: { itemId: item.id } });
-    return this.serializeItemWithVariants(item, variants, prices);
+    return this.serializeItemWithVariants(item, variants, prices, extras);
   }
 
   private priceVariantScope(location: Location): 'category' | 'product' {
@@ -865,6 +912,81 @@ export class MenuService {
       where: { itemId },
       order: { sortOrder: 'ASC' },
     });
+  }
+
+  private async listItemExtras(itemId: string): Promise<MenuItemExtra[]> {
+    return this.itemExtras.find({
+      where: { itemId },
+      order: { sortOrder: 'ASC' },
+    });
+  }
+
+  private async syncItemExtras(item: MenuItem, incoming: MenuItemExtraDto[] | undefined): Promise<void> {
+    if (incoming === undefined) return;
+
+    const trimmed = incoming
+      .map((row, index) => ({
+        id: row.id,
+        name: row.name.trim(),
+        priceInr: row.priceInr,
+        sortOrder: index,
+      }))
+      .filter((row) => row.name);
+
+    if (!trimmed.length) {
+      await this.itemExtras.delete({ itemId: item.id });
+      return;
+    }
+    if (trimmed.length > 20) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'At most 20 customize options per item',
+      });
+    }
+
+    const names = new Set(trimmed.map((row) => row.name.toLowerCase()));
+    if (names.size !== trimmed.length) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Each customize option name must be unique on this item',
+      });
+    }
+    for (const row of trimmed) {
+      if (!Number.isFinite(row.priceInr) || row.priceInr < 0) {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Each customize option needs a non-negative price',
+        });
+      }
+    }
+
+    const existing = await this.listItemExtras(item.id);
+    const keepIds = new Set(trimmed.filter((row) => row.id).map((row) => row.id!));
+    for (const row of existing) {
+      if (!keepIds.has(row.id)) {
+        await this.itemExtras.delete({ id: row.id });
+      }
+    }
+    for (const row of trimmed) {
+      if (row.id) {
+        const match = existing.find((v) => v.id === row.id);
+        if (match) {
+          match.name = row.name;
+          match.sortOrder = row.sortOrder;
+          match.priceInr = row.priceInr;
+          await this.itemExtras.save(match);
+          continue;
+        }
+      }
+      await this.itemExtras.save(
+        this.itemExtras.create({
+          itemId: item.id,
+          name: row.name,
+          sortOrder: row.sortOrder,
+          priceInr: row.priceInr,
+        }),
+      );
+    }
   }
 
   private async syncItemPriceOptions(

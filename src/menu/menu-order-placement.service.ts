@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { ERROR_CODES } from '../common/constants';
 import { RestaurantTableSession, RestaurantTableSessionStatus } from '../restaurant-suite/entities/restaurant-table-session.entity';
 import { Location } from '../locations/location.entity';
+import { LocationStatus } from '../locations/location-status.enum';
 import { CreatePublicMenuOrderDto } from './dto/menu-order.dto';
 import { MenuPricingService } from './menu-pricing.service';
 import {
@@ -24,12 +25,21 @@ export type MenuOrderPlacementExtras = {
   approvalStatus?: MenuOrderApprovalStatus;
 };
 
+function extraIdsKey(ids: string[] | undefined): string {
+  return [...(ids ?? [])].sort().join(',');
+}
+
+function lineExtraIdsKey(line: { extras?: { id: string }[] }): string {
+  return extraIdsKey(line.extras?.map((row) => row.id));
+}
+
 function serializeOrder(order: MenuOrder) {
   return {
     id: order.id,
     locationId: order.locationId,
     status: order.status,
     guestMobile: order.guestMobile,
+    guestName: order.guestName,
     note: order.note,
     totalInr: order.totalInr,
     lines: order.lines,
@@ -58,7 +68,7 @@ export class MenuOrderPlacementService {
     extras: MenuOrderPlacementExtras = {},
   ) {
     const location = await this.locations.findOne({ where: { slug } });
-    if (!location) {
+    if (!location || location.status !== LocationStatus.ACTIVE) {
       throw new NotFoundException({
         code: ERROR_CODES.NOT_FOUND,
         message: 'Menu not found',
@@ -91,6 +101,7 @@ export class MenuOrderPlacementService {
           existing.createdByMemberId !== (extras.createdByMemberId ?? null) ||
           existing.guestSessionKeyHash !== guestHash ||
           existing.guestMobile !== (dto.guestMobile?.trim() || null) ||
+          existing.guestName !== (dto.guestName?.trim() || null) ||
           existing.note !== (dto.note?.trim() || null) ||
           existing.lines.length !== dto.lines.length ||
           existing.lines.some((line, i) => {
@@ -98,7 +109,8 @@ export class MenuOrderPlacementService {
             return line.itemId !== input.itemId || line.qty !== input.qty ||
               (line.variantId ?? null) !== (input.variantId ?? null) ||
               (line.comboId ?? null) !== (input.comboId ?? null) ||
-              (line.prepInstructions ?? '') !== (input.prepInstructions?.trim() ?? '');
+              (line.prepInstructions ?? '') !== (input.prepInstructions?.trim() ?? '') ||
+              lineExtraIdsKey(line) !== extraIdsKey(input.extraIds);
           })) {
         throw new ConflictException('Order details changed. Check your order before retrying.');
       }
@@ -114,6 +126,7 @@ export class MenuOrderPlacementService {
       locationId,
       status: MenuOrderStatus.NEW,
       guestMobile: dto.guestMobile?.trim() || null,
+      guestName: dto.guestName?.trim() || null,
       note: dto.note?.trim() || null,
       totalInr,
       lines,

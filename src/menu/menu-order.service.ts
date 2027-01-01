@@ -17,7 +17,7 @@ import { User } from '../users/user.entity';
 import { MenuOrderPlacementService } from './menu-order-placement.service';
 import { UpdateMenuOrderStatusDto } from './dto/menu-order.dto';
 import { applyMenuOrderSaleHandoff } from './menu-order-crm';
-import { MenuOrder, MenuOrderStatus } from './menu-order.entity';
+import { MenuOrder, MenuOrderSource, MenuOrderStatus } from './menu-order.entity';
 import { CreatePublicMenuOrderDto } from './dto/menu-order.dto';
 import { RestaurantGuestOrderService } from '../restaurant-suite/restaurant-guest-order.service';
 
@@ -27,6 +27,7 @@ function serializeOrder(order: MenuOrder) {
     locationId: order.locationId,
     status: order.status,
     guestMobile: order.guestMobile,
+    guestName: order.guestName,
     note: order.note,
     totalInr: order.totalInr,
     lines: order.lines,
@@ -53,6 +54,22 @@ export class MenuOrderService {
     @Inject(forwardRef(() => RestaurantGuestOrderService))
     private readonly restaurantGuest?: RestaurantGuestOrderService,
   ) {}
+
+  async createMerchantOrder(user: User, locationId: string, dto: CreatePublicMenuOrderDto) {
+    const location = await this.locations.findOne({ where: { id: locationId } });
+    if (!location) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Location not found',
+      });
+    }
+    await this.members.assertMember(user, location.businessId, MANAGER_ROLES);
+    const member = await this.members.assertMember(user, location.businessId);
+    return this.placement.place(locationId, dto, {
+      orderSource: MenuOrderSource.MERCHANT,
+      createdByMemberId: member?.id ?? null,
+    });
+  }
 
   async createPublicOrder(slug: string, dto: CreatePublicMenuOrderDto) {
     if (dto.tableToken?.trim() && this.restaurantGuest) {

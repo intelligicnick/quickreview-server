@@ -336,6 +336,10 @@ export class AssignQrCodeDto {
 
   @IsIn(['review', 'menu'])
   kind: 'review' | 'menu';
+
+  @IsOptional()
+  @IsBoolean()
+  replacePrinted?: boolean;
 }
 
 export class SetQrPrintedDto {

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { CrmWorkspaceState } from '../crm/crm.types';
-import type { MenuOrder, MenuOrderLineRecord } from './menu-order.entity';
+import { MenuOrderSource, type MenuOrder, type MenuOrderLineRecord } from './menu-order.entity';
+
+export const COUNTER_SALE_CRM_CUSTOMER_NAME = 'Counter sale';
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -18,9 +20,16 @@ function ensureCustomer(
   state: CrmWorkspaceState,
   mobile: string,
   fallbackName: string,
+  preferredName?: string,
 ): Record<string, unknown> {
   const existing = findCustomerByMobile(state, mobile);
-  if (existing) return existing;
+  if (existing) {
+    if (preferredName?.trim()) {
+      existing.name = preferredName.trim();
+      existing.updatedAt = nowIso();
+    }
+    return existing;
+  }
   const customer = {
     id: randomUUID(),
     name: fallbackName,
@@ -72,11 +81,20 @@ export function applyMenuOrderSaleHandoff(
   locationName: string,
 ): { saleId: string; customerId: string } {
   const guestMobile = order.guestMobile?.trim() || '';
+  const guestName = order.guestName?.trim() || '';
+  const merchantCounter = order.orderSource === MenuOrderSource.MERCHANT;
+  const defaultWalkIn = merchantCounter ? COUNTER_SALE_CRM_CUSTOMER_NAME : `Walk-in · ${locationName}`;
+  const nameWithoutMobile = guestName || defaultWalkIn;
   const customer = guestMobile
-    ? ensureCustomer(state, guestMobile, `Guest · ${guestMobile}`)
+  ? ensureCustomer(
+      state,
+      guestMobile,
+      merchantCounter ? COUNTER_SALE_CRM_CUSTOMER_NAME : `Guest · ${guestMobile}`,
+      guestName || (merchantCounter ? COUNTER_SALE_CRM_CUSTOMER_NAME : undefined),
+    )
     : {
         id: randomUUID(),
-        name: `Walk-in · ${locationName}`,
+        name: nameWithoutMobile,
         mobile: '',
         status: 'new',
         createdAt: nowIso(),

@@ -157,6 +157,20 @@ export class MenuItemPriceOptionDto {
   priceInr!: number;
 }
 
+export class MenuItemExtraDto {
+  @IsOptional()
+  @IsUUID('4')
+  id?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  name!: string;
+
+  @IsNumber()
+  priceInr!: number;
+}
+
 export class UpdateMenuCategoryDto {
   @IsOptional()
   @IsString()
@@ -237,6 +251,13 @@ export class CreateMenuItemDto {
   @ValidateNested({ each: true })
   @Type(() => MenuItemPriceOptionDto)
   itemPriceOptions?: MenuItemPriceOptionDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => MenuItemExtraDto)
+  itemExtras?: MenuItemExtraDto[];
 }
 
 export class UpdateMenuItemDto {
@@ -301,4 +322,11 @@ export class UpdateMenuItemDto {
   @ValidateNested({ each: true })
   @Type(() => MenuItemPriceOptionDto)
   itemPriceOptions?: MenuItemPriceOptionDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => MenuItemExtraDto)
+  itemExtras?: MenuItemExtraDto[];
 }

@@ -288,4 +288,106 @@ describe('QuickMenu (Phase 8)', () => {
     const tabIds = (hubWithOrdersTab.body.data.copy.tabs as { id: string }[]).map((t) => t.id);
     expect(tabIds).toContain('orders');
   });
+
+  it('prices item extras on guest and merchant orders and rejects unknown extra ids', async () => {
+    const { token, locationId } = await verifiedOwnerWithLocation();
+    await activateTrialPlan(app, mail, token, locationId, 'quickmenu_trial');
+
+    const hub = await request(app.getHttpServer())
+      .get(`/api/locations/${locationId}/quickmenu`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const slug = hub.body.data.slug as string;
+
+    await request(app.getHttpServer())
+      .patch(`/api/locations/${locationId}/quickmenu`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ menuCartEnabled: true })
+      .expect(200);
+
+    const category = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickmenu/categories`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Rice' })
+      .expect(201);
+
+    const variants = category.body.data.priceVariants as { id: string }[];
+    const item = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickmenu/categories/${category.body.data.id}/items`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Biryani',
+        priceInr: 200,
+        isNonVeg: false,
+        variantPrices: variants.map((v) => ({ variantId: v.id, priceInr: 200 })),
+        itemExtras: [
+          { name: 'Add ghee', priceInr: 30 },
+          { name: 'Without curry patta', priceInr: 0 },
+        ],
+      })
+      .expect(201);
+
+    const gheeId = (item.body.data.extras as { id: string; name: string }[]).find((row) => row.name === 'Add ghee')!.id;
+
+    const guestOrder = await request(app.getHttpServer())
+      .post(`/api/public/menu/${slug}/orders`)
+      .send({
+        lines: [{
+          itemId: item.body.data.id,
+          name: 'Biryani',
+          priceInr: 999,
+          qty: 1,
+          extraIds: [gheeId],
+        }],
+      })
+      .expect(201);
+
+    expect(guestOrder.body.data.totalInr).toBe(230);
+    expect(guestOrder.body.data.lines[0].priceInr).toBe(230);
+    expect(guestOrder.body.data.lines[0].extras).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: gheeId, name: 'Add ghee', priceInr: 30 })]),
+    );
+
+    const merchantOrder = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickmenu/orders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        lines: [{
+          itemId: item.body.data.id,
+          name: 'Biryani',
+          priceInr: 999,
+          qty: 2,
+          extraIds: [gheeId],
+        }],
+      })
+      .expect(201);
+
+    expect(merchantOrder.body.data.totalInr).toBe(460);
+    expect(merchantOrder.body.data.orderSource).toBe('merchant');
+    expect(merchantOrder.body.data.guestName).toBeNull();
+
+    const named = await request(app.getHttpServer())
+      .post(`/api/locations/${locationId}/quickmenu/orders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        lines: [{ itemId: item.body.data.id, name: 'Biryani', priceInr: 200, qty: 1 }],
+        guestName: 'Rahul',
+        guestMobile: '9000012345',
+      })
+      .expect(201);
+    expect(named.body.data.guestName).toBe('Rahul');
+
+    await request(app.getHttpServer())
+      .post(`/api/public/menu/${slug}/orders`)
+      .send({
+        lines: [{
+          itemId: item.body.data.id,
+          name: 'Biryani',
+          priceInr: 200,
+          qty: 1,
+          extraIds: ['00000000-0000-4000-8000-000000000099'],
+        }],
+      })
+      .expect(400);
+  });
 });
